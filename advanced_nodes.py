@@ -66,13 +66,12 @@ def _comfy_image_inference(
         reserve_mb=model_reserve_mb, safety_margin=0.2, workload="heavy",
     )
     batch_limit = max(1, min(batch, int(plan["tile_batch"])))
-    tile_size = max(256, (int(plan["tile_size"]) // 64) * 64)
+    tile_size = max(64, (int(plan["tile_size"]) // 64) * 64)
     tile_overlap = min(64, tile_size // 4)
     try:
-        encode_compression = int(vae.spacial_compression_encode())
         decode_compression = int(vae.spacial_compression_decode())
     except Exception:
-        encode_compression = decode_compression = 8
+        decode_compression = 8
     has_tiled_vae = callable(getattr(vae, "encode_tiled", None)) and callable(
         getattr(vae, "decode_tiled", None)
     )
