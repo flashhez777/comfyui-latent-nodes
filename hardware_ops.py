@@ -18,8 +18,9 @@ def _memory_from_comfy() -> tuple[str, str, int | None, int | None, str]:
         free_result = mm.get_free_memory(device, torch_free_too=True)
         total_result = mm.get_total_memory(device, torch_total_too=True)
         if isinstance(free_result, (tuple, list)):
-            free_values = [int(x) for x in free_result if x is not None]
-            free = min(free_values) if free_values else None
+            # ComfyUI returns total usable free memory first (device free plus
+            # reusable allocator cache), and allocator-internal free second.
+            free = int(free_result[0]) if free_result and free_result[0] is not None else None
         else:
             free = int(free_result)
         if isinstance(total_result, (tuple, list)):
