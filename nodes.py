@@ -277,3 +277,19 @@ except ImportError:  # pragma: no cover - direct local test import
 
 NODE_CLASS_MAPPINGS.update(NEURAL_RENDER_NODE_CLASS_MAPPINGS)
 NODE_DISPLAY_NAME_MAPPINGS.update(NEURAL_RENDER_DISPLAY_NAME_MAPPINGS)
+
+
+# Register hardware-aware model, NVIDIA DLSS-NR and temporal video nodes.
+try:
+    from .advanced_nodes import (
+        NODE_CLASS_MAPPINGS as ADVANCED_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as ADVANCED_NODE_DISPLAY_NAME_MAPPINGS,
+    )
+except ImportError:  # pragma: no cover - direct local test import
+    from advanced_nodes import (
+        NODE_CLASS_MAPPINGS as ADVANCED_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as ADVANCED_NODE_DISPLAY_NAME_MAPPINGS,
+    )
+
+NODE_CLASS_MAPPINGS.update(ADVANCED_NODE_CLASS_MAPPINGS)
+NODE_DISPLAY_NAME_MAPPINGS.update(ADVANCED_NODE_DISPLAY_NAME_MAPPINGS)
