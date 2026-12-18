@@ -90,7 +90,7 @@ def select_attention_backend(
             and vendor == "nvidia"
             and runtime != "rocm"
             and major >= 8
-            and int(head_dim) in (64, 96, 128, 192, 256)
+            and 1 <= int(head_dim) <= 128
         ):
             selected = "sageattention"
             reason = (
