@@ -129,8 +129,8 @@ def test_auto_backend_falls_back_to_real_comfy_model(monkeypatch):
     node = advanced_nodes.FlashNeuralRenderAuto()
     out, report = node.render(
         image, "Auto (DLSS NR if supported)", 1, 10, 4.0, "euler", "normal", 0.3,
-        "Auto", 0, 0.7, 0.8, 1.0, -1.0, False, depth=None, motion_vectors=None,
-        vae_tiling="Disabled", model=FakeModel(), vae=FakeVAE(),
+        "Disabled", 0, 0.7, 0.8, 1.0, -1.0, False, depth=None, motion_vectors=None,
+        model=FakeModel(), vae=FakeVAE(),
         positive=["positive"], negative=["negative"],
     )
     assert torch.equal(out, image)
