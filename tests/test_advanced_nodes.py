@@ -1,0 +1,171 @@
+import sys
+import types
+
+import pytest
+import torch
+
+import advanced_nodes
+
+
+def memory_plan(**kwargs):
+    return {
+        "name": "Test GPU",
+        "device": "cuda:0",
+        "vendor": "NVIDIA",
+        "tile_size": 256,
+        "tile_overlap": 32,
+        "tile_batch": 1,
+        "video_window_frames": 4,
+        "report": "fake memory plan",
+    }
+
+
+class FakeModel:
+    def model_size(self):
+        return 1024 * 1024
+
+
+class FakeVAE:
+    def __init__(self):
+        self.encode_calls = 0
+        self.decode_calls = 0
+        self.encode_tile_args = []
+        self.decode_tile_args = []
+
+    def spacial_compression_encode(self):
+        return 8
+
+    def spacial_compression_decode(self):
+        return 8
+
+    def encode(self, image):
+        self.encode_calls += 1
+        return image.permute(0, 3, 1, 2)
+
+    def decode(self, latent):
+        self.decode_calls += 1
+        return latent.permute(0, 2, 3, 1)
+
+    def encode_tiled(self, image, **kwargs):
+        self.encode_tile_args.append(kwargs)
+        return self.encode(image)
+
+    def decode_tiled(self, latent, **kwargs):
+        self.decode_tile_args.append(kwargs)
+        return self.decode(latent)
+
+
+def fake_nodes_module(calls):
+    module = types.ModuleType("nodes")
+
+    def common_ksampler(model, seed, steps, cfg, sampler, scheduler, positive, negative, latent, denoise=1.0):
+        calls.append((seed, latent["samples"].shape))
+        return ({"samples": latent["samples"] + 0.1},)
+
+    module.common_ksampler = common_ksampler
+    return module
+
+
+def test_unwrap_ksampler_accepts_comfyui_tuple_contract():
+    latent = {"samples": torch.ones(1, 4, 8, 8)}
+    assert advanced_nodes._unwrap_ksampler_result((latent,)) is latent
+
+
+def test_comfy_image_model_inference_uses_native_sampler_and_microbatch(monkeypatch):
+    calls = []
+    monkeypatch.setitem(sys.modules, "nodes", fake_nodes_module(calls))
+    monkeypatch.setattr(advanced_nodes, "plan_vram_budget", memory_plan)
+    image = torch.zeros(2, 16, 20, 3)
+    vae = FakeVAE()
+
+    result, report = advanced_nodes._comfy_image_inference(
+        image, FakeModel(), vae, ["positive"], ["negative"],
+        seed=17, steps=4, cfg=3.0, sampler_name="euler", scheduler="normal",
+        denoise=0.3, vae_tiling="Disabled",
+    )
+    assert result.shape == image.shape
+    assert torch.allclose(result, image + 0.1)
+    assert len(calls) == 2
+    assert calls[0][0] == 17 and calls[1][0] == 18
+    assert "fake memory plan" in report
+    assert vae.encode_calls == 2 and vae.decode_calls == 2
+
+
+def test_comfy_image_model_inference_uses_correct_tiled_vae_units(monkeypatch):
+    calls = []
+    monkeypatch.setitem(sys.modules, "nodes", fake_nodes_module(calls))
+    monkeypatch.setattr(advanced_nodes, "plan_vram_budget", memory_plan)
+    image = torch.zeros(1, 32, 48, 3)
+    vae = FakeVAE()
+
+    result, report = advanced_nodes._comfy_image_inference(
+        image, FakeModel(), vae, ["positive"], ["negative"],
+        seed=1, steps=2, cfg=1.0, sampler_name="euler", scheduler="normal",
+        denoise=0.2, vae_tiling="Enabled",
+    )
+    assert result.shape == image.shape
+    assert vae.encode_tile_args == [{"tile_x": 256, "tile_y": 256, "overlap": 64}]
+    assert vae.decode_tile_args == [{"tile_x": 32, "tile_y": 32, "overlap": 8}]
+    assert "VAE tiling=enabled" in report
+
+
+def test_auto_backend_falls_back_to_real_comfy_model(monkeypatch):
+    image = torch.rand(1, 16, 20, 3)
+    calls = []
+    monkeypatch.setattr(
+        advanced_nodes, "inspect_dlss_nr",
+        lambda *args, **kwargs: {"ready": False, "report": "RTX 50 / runtime not available"},
+    )
+
+    def render_model(*args, **kwargs):
+        calls.append(kwargs)
+        return image.clone(), "model backend completed"
+
+    monkeypatch.setattr(advanced_nodes, "_comfy_image_inference", render_model)
+    monkeypatch.setattr(
+        advanced_nodes, "hardware_info",
+        lambda: {"name": "AMD Radeon test", "device": "cuda:0", "vendor": "AMD"},
+    )
+    node = advanced_nodes.FlashNeuralRenderAuto()
+    out, report = node.render(
+        image, "Auto (DLSS NR if supported)", 1, 10, 4.0, "euler", "normal", 0.3,
+        "Disabled", 0, 0.7, 0.8, 1.0, -1.0, False, depth=None, motion_vectors=None,
+        model=FakeModel(), vae=FakeVAE(),
+        positive=["positive"], negative=["negative"],
+    )
+    assert torch.equal(out, image)
+    assert calls and "ComfyUI diffusion-model fallback" in report
+    assert "RTX 50 / runtime not available" in report
+
+
+def test_strict_dlss_node_invokes_runtime_once(monkeypatch):
+    image = torch.rand(1, 8, 8, 3)
+    calls = []
+
+    def render(*args, **kwargs):
+        calls.append(kwargs)
+        return image, "actual bridge call"
+
+    monkeypatch.setattr(advanced_nodes, "run_dlss_nr", render)
+    out, report = advanced_nodes.FlashDLSSNRRender().render(
+        image, 0, 0.5, 0.8, 1.0, -1.0, True, False,
+        "0.5-centered normalized",
+    )
+    assert torch.equal(out, image)
+    assert report == "actual bridge call"
+    assert len(calls) == 1
+
+
+def test_video_sampler_unwraps_sampler_tuple_and_blends_overlap(monkeypatch):
+    calls = []
+    monkeypatch.setitem(sys.modules, "nodes", fake_nodes_module(calls))
+    samples = torch.zeros(1, 4, 12, 4, 4)
+    node = advanced_nodes.FlashVideoDiffusionSampler()
+    result, report = node.sample(
+        FakeModel(), ["positive"], ["negative"], {"samples": samples},
+        100, 4, 3.0, "euler", "normal", 0.5, "Manual window", 6, 2,
+    )
+    assert result["samples"].shape == samples.shape
+    assert torch.allclose(result["samples"], torch.full_like(samples, 0.1))
+    assert len(calls) >= 2
+    assert "overlapping windows" in report

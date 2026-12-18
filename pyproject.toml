@@ -1,7 +1,7 @@
 [project]
 name = "comfyui-latent-nodes"
-version = "0.2.0"
-description = "A focused collection of reliable, non-destructive latent processing nodes for ComfyUI."
+version = "0.3.0"
+description = "ComfyUI latent processing, model inference, NVIDIA DLSS-NR bridge and temporal rendering nodes."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "GPL-3.0-only" }

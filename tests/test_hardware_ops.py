@@ -1,0 +1,86 @@
+import pytest
+
+import hardware_ops
+
+
+def fake_device_info(vendor="NVIDIA", backend="cuda", free=8 * 1024**3, total=12 * 1024**3):
+    return {
+        "device": f"{backend}:0" if backend != "cpu" else "cpu",
+        "name": f"{vendor} Test GPU" if vendor != "CPU" else "CPU",
+        "backend": backend,
+        "vendor": vendor,
+        "free_bytes": free,
+        "total_bytes": total,
+        "memory_source": "test fixture",
+        "is_nvidia_rtx50": vendor == "NVIDIA",
+        "system": "TestOS",
+        "python_bits": 64,
+    }
+
+
+@pytest.mark.parametrize("vendor,backend", [
+    ("NVIDIA", "cuda"), ("AMD", "cuda"), ("Intel", "xpu"), ("CPU", "cpu")
+])
+def test_vram_plan_returns_safe_workload_recommendations_for_supported_backends(monkeypatch, vendor, backend):
+    monkeypatch.setattr(hardware_ops, "hardware_info", lambda: fake_device_info(vendor, backend))
+    result = hardware_ops.plan_vram_budget(
+        width=1920, height=1080, frames=24, workload="balanced", reserve_mb=512
+    )
+    assert result["tile_size"] >= 64
+    assert result["tile_overlap"] >= 0
+    assert result["tile_batch"] >= 1
+    assert result["video_window_frames"] >= 1
+    assert result["usable_bytes"] >= 0
+    assert "Memory source" in result["report"]
+    assert vendor in result["report"]
+
+
+def test_vram_plan_uses_conservative_cpu_settings(monkeypatch):
+    monkeypatch.setattr(
+        hardware_ops, "hardware_info",
+        lambda: fake_device_info("CPU", "cpu", free=16 * 1024**3, total=32 * 1024**3),
+    )
+    result = hardware_ops.plan_vram_budget(width=3840, height=2160, frames=90)
+    assert result["tile_size"] == 256
+    assert result["tile_batch"] == 1
+    assert result["video_window_frames"] == 1
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"width": 0, "height": 10, "frames": 1},
+    {"width": 10, "height": 0, "frames": 1},
+    {"width": 10, "height": 10, "frames": 0},
+    {"width": 10, "height": 10, "frames": 1, "reserve_mb": -1},
+    {"width": 10, "height": 10, "frames": 1, "safety_margin": 0.9},
+    {"width": 10, "height": 10, "frames": 1, "workload": "wild"},
+])
+def test_vram_planner_rejects_invalid_requests(kwargs):
+    with pytest.raises(ValueError):
+        hardware_ops.plan_vram_budget(**kwargs)
+
+
+def test_comfy_memory_api_uses_total_free_not_allocator_only_free(monkeypatch):
+    import sys
+    import types
+
+    comfy_package = types.ModuleType("comfy")
+    comfy_package.__path__ = []
+    mm = types.ModuleType("comfy.model_management")
+    mm.get_torch_device = lambda: "cuda:0"
+    mm.get_torch_device_name = lambda device: "NVIDIA GeForce RTX 5090"
+    mm.get_free_memory = lambda device, torch_free_too=False: (
+        10 * 1024**3, 128 * 1024**2
+    )
+    mm.get_total_memory = lambda device, torch_total_too=False: (
+        24 * 1024**3, 512 * 1024**2
+    )
+    comfy_package.model_management = mm
+    monkeypatch.setitem(sys.modules, "comfy", comfy_package)
+    monkeypatch.setitem(sys.modules, "comfy.model_management", mm)
+
+    device, name, free, total, source = hardware_ops._memory_from_comfy()
+    assert device == "cuda:0"
+    assert "RTX 5090" in name
+    assert free == 10 * 1024**3
+    assert total == 24 * 1024**3
+    assert source == "ComfyUI model_management"

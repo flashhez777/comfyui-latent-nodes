@@ -1,0 +1,220 @@
+"""Hardware discovery and conservative inference-budget planning for ComfyUI."""
+
+from __future__ import annotations
+
+import math
+import os
+import platform
+from typing import Any
+
+import torch
+
+
+def _memory_from_comfy() -> tuple[str, str, int | None, int | None, str]:
+    try:
+        import comfy.model_management as mm
+        device = mm.get_torch_device()
+        name = mm.get_torch_device_name(device)
+        free_result = mm.get_free_memory(device, torch_free_too=True)
+        total_result = mm.get_total_memory(device, torch_total_too=True)
+        if isinstance(free_result, (tuple, list)):
+            # ComfyUI returns total usable free memory first (device free plus
+            # reusable allocator cache), and allocator-internal free second.
+            free = int(free_result[0]) if free_result and free_result[0] is not None else None
+        else:
+            free = int(free_result)
+        if isinstance(total_result, (tuple, list)):
+            # ComfyUI returns physical total memory first and allocator-reserved
+            # memory second; use the physical device total for the safety margin.
+            total = int(total_result[0]) if total_result and total_result[0] is not None else None
+        else:
+            total = int(total_result)
+        return str(device), str(name), free, total, "ComfyUI model_management"
+    except Exception:
+        return _memory_from_torch()
+
+
+def _memory_from_torch() -> tuple[str, str, int | None, int | None, str]:
+    if torch.cuda.is_available():
+        try:
+            index = torch.cuda.current_device()
+            free, total = torch.cuda.mem_get_info(index)
+            return f"cuda:{index}", torch.cuda.get_device_name(index), int(free), int(total), "torch.cuda"
+        except Exception:
+            pass
+    for backend_name in ("xpu", "musa", "mlu", "npu"):
+        backend = getattr(torch, backend_name, None)
+        try:
+            if backend is not None and backend.is_available():
+                index = backend.current_device()
+                free, total = backend.mem_get_info(index)
+                name = backend.get_device_name(index)
+                return (
+                    f"{backend_name}:{index}", str(name), int(free), int(total),
+                    f"torch.{backend_name}",
+                )
+        except Exception:
+            continue
+    try:
+        if torch.backends.mps.is_available():
+            import psutil
+            mem = psutil.virtual_memory()
+            return "mps", "Apple Metal (MPS)", int(mem.available), int(mem.total), "psutil unified memory"
+    except Exception:
+        pass
+    try:
+        import psutil
+        mem = psutil.virtual_memory()
+        return "cpu", platform.processor() or "CPU", int(mem.available), int(mem.total), "psutil system RAM"
+    except Exception:
+        return "cpu", platform.processor() or "CPU", None, None, "memory query unavailable"
+
+
+def hardware_info() -> dict[str, Any]:
+    """Return a best-effort view of the primary ComfyUI device and memory."""
+    device, name, free, total, source = _memory_from_comfy()
+    backend = device.split(":", 1)[0].lower()
+    name_upper = name.upper()
+    if "NVIDIA" in name_upper or "GEFORCE" in name_upper or "QUADRO" in name_upper:
+        vendor = "NVIDIA"
+    elif "AMD" in name_upper or "RADEON" in name_upper:
+        vendor = "AMD"
+    elif "INTEL" in name_upper or "ARC" in name_upper:
+        vendor = "Intel"
+    elif backend in {"mps"}:
+        vendor = "Apple"
+    elif backend == "cpu":
+        vendor = "CPU"
+    else:
+        vendor = "Other / not identified"
+    is_rtx50 = vendor == "NVIDIA" and ("RTX 50" in name_upper or "RTX 5090" in name_upper
+                                      or "RTX 5080" in name_upper or "RTX 5070" in name_upper
+                                      or "RTX 5060" in name_upper)
+    return {
+        "device": device,
+        "name": name,
+        "backend": backend,
+        "vendor": vendor,
+        "free_bytes": free,
+        "total_bytes": total,
+        "memory_source": source,
+        "is_nvidia_rtx50": bool(is_rtx50),
+        "system": platform.system(),
+        "python_bits": 64 if sys_maxsize_bits() == 64 else 32,
+    }
+
+
+def sys_maxsize_bits() -> int:
+    import sys
+    return sys.maxsize.bit_length() + 1
+
+
+def plan_vram_budget(
+    *,
+    width: int,
+    height: int,
+    frames: int = 1,
+    reserve_mb: int = 1024,
+    safety_margin: float = 0.2,
+    workload: str = "balanced",
+) -> dict[str, Any]:
+    """Return conservative tile and temporal-window recommendations.
+
+    Estimates are intentionally advisory: actual activation use depends on the
+    loaded model, precision, attention implementation, ComfyUI offload mode,
+    custom nodes and allocator state.
+    """
+    width, height, frames = int(width), int(height), int(frames)
+    reserve_mb = int(reserve_mb)
+    safety_margin = float(safety_margin)
+    if width < 1 or height < 1 or frames < 1:
+        raise ValueError("width, height and frames must be positive.")
+    if reserve_mb < 0:
+        raise ValueError("reserve_mb must be non-negative.")
+    if not math.isfinite(safety_margin) or not 0 <= safety_margin <= 0.8:
+        raise ValueError("safety_margin must be between 0 and 0.8.")
+    if workload not in {"low", "balanced", "heavy"}:
+        raise ValueError("workload must be low, balanced, or heavy.")
+
+    info = hardware_info()
+    free = info["free_bytes"]
+    total = info["total_bytes"]
+    if free is None:
+        usable = 0
+    else:
+        safety_bytes = int(total * safety_margin) if total else int(free * safety_margin)
+        usable = max(0, int(free) - safety_bytes - reserve_mb * 1024 * 1024)
+
+    multipliers = {"low": 1.35, "balanced": 1.0, "heavy": 0.55}
+    score = usable / (1024 * 1024) * multipliers[workload]
+    if info["backend"] == "cpu":
+        tile_size, tile_batch, window_frames = 256, 1, 1
+        precision = "model default / CPU"
+    elif free is None:
+        tile_size, tile_batch, window_frames = 256, 1, 1
+        precision = "model default"
+    elif score < 1024:
+        tile_size, tile_batch, window_frames = 128, 1, 1
+        precision = "FP32 or model default"
+    elif score < 2048:
+        tile_size, tile_batch, window_frames = 192, 1, 2
+        precision = "model default"
+    elif score < 4096:
+        tile_size, tile_batch, window_frames = 256, 1, 2
+        precision = "model default"
+    elif score < 6144:
+        tile_size, tile_batch, window_frames = 320, 1, 4
+        precision = "model default"
+    elif score < 10240:
+        tile_size, tile_batch, window_frames = 384, 1, 4
+        precision = "model default"
+    elif score < 16384:
+        tile_size, tile_batch, window_frames = 512, 2, 8
+        precision = "model default"
+    elif score < 24576:
+        tile_size, tile_batch, window_frames = 768, 2, 8
+        precision = "model default"
+    elif score < 32768:
+        tile_size, tile_batch, window_frames = 1024, 4, 12
+        precision = "model default"
+    else:
+        tile_size, tile_batch, window_frames = 1280, 4, 16
+        precision = "model default"
+
+    # Large source frames need shorter windows even when the device has memory.
+    pixels = width * height
+    if pixels >= 3840 * 2160:
+        window_frames = min(window_frames, 2)
+    elif pixels >= 2560 * 1440:
+        window_frames = min(window_frames, 4)
+    if frames == 1:
+        window_frames = 1
+    overlap = max(8, min(64, tile_size // 8))
+    if info["backend"] == "cpu":
+        overlap = max(8, min(32, tile_size // 8))
+
+    available_mb = None if free is None else round(free / (1024 * 1024), 1)
+    usable_mb = round(usable / (1024 * 1024), 1)
+    total_mb = None if total is None else round(total / (1024 * 1024), 1)
+    report = (
+        f"Device: {info['name']} ({info['device']}); vendor={info['vendor']}; "
+        f"backend={info['backend']}\n"
+        f"Memory source: {info['memory_source']}; free={available_mb} MiB; "
+        f"total={total_mb} MiB; usable estimate={usable_mb} MiB\n"
+        f"Source: {width}x{height}, {frames} frame(s); workload={workload}; "
+        f"reserve={reserve_mb} MiB; safety={safety_margin:.0%}\n"
+        f"Recommendation: tile={tile_size}, overlap={overlap}, "
+        f"tile_batch={tile_batch}, temporal_window={window_frames}, precision={precision}\n"
+        "Advisory only: model weights, activations, custom nodes and allocator fragmentation "
+        "can change actual memory use. ComfyUI remains responsible for model placement/offload."
+    )
+    return {
+        **info,
+        "tile_size": tile_size,
+        "tile_overlap": overlap,
+        "tile_batch": tile_batch,
+        "video_window_frames": window_frames,
+        "precision_hint": precision,
+        "usable_bytes": usable,
+        "report": report,
+    }
