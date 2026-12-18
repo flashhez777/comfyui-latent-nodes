@@ -293,3 +293,86 @@ except ImportError:  # pragma: no cover - direct local test import
 
 NODE_CLASS_MAPPINGS.update(ADVANCED_NODE_CLASS_MAPPINGS)
 NODE_DISPLAY_NAME_MAPPINGS.update(ADVANCED_NODE_DISPLAY_NAME_MAPPINGS)
+
+
+# Cross-vendor hardware optimization and diagnostics nodes.
+try:
+    from .optimizer_nodes import (
+        NODE_CLASS_MAPPINGS as OPTIMIZER_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as OPTIMIZER_DISPLAY_NAME_MAPPINGS,
+    )
+except ImportError:  # pragma: no cover
+    from optimizer_nodes import (
+        NODE_CLASS_MAPPINGS as OPTIMIZER_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as OPTIMIZER_DISPLAY_NAME_MAPPINGS,
+    )
+
+NODE_CLASS_MAPPINGS.update(OPTIMIZER_NODE_CLASS_MAPPINGS)
+NODE_DISPLAY_NAME_MAPPINGS.update(OPTIMIZER_DISPLAY_NAME_MAPPINGS)
+
+
+# MIT-licensed RH-RunningHub DLSS5 NGX integration. Both the original RH node
+# IDs and Flash aliases are registered so existing RH-style workflows can migrate.
+try:
+    from .dlss5_nodes import (
+        RH_DLSS5Enhance,
+        RH_DLSS5FrameInterpolation,
+        NODE_CLASS_MAPPINGS as DLSS5_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as DLSS5_DISPLAY_NAME_MAPPINGS,
+    )
+except ImportError:  # pragma: no cover
+    from dlss5_nodes import (
+        RH_DLSS5Enhance,
+        RH_DLSS5FrameInterpolation,
+        NODE_CLASS_MAPPINGS as DLSS5_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as DLSS5_DISPLAY_NAME_MAPPINGS,
+    )
+
+NODE_CLASS_MAPPINGS.update(DLSS5_NODE_CLASS_MAPPINGS)
+NODE_DISPLAY_NAME_MAPPINGS.update(DLSS5_DISPLAY_NAME_MAPPINGS)
+NODE_CLASS_MAPPINGS["FlashDLSS5Enhance"] = RH_DLSS5Enhance
+NODE_DISPLAY_NAME_MAPPINGS["FlashDLSS5Enhance"] = "Flash DLSS5 Neural Rendering"
+NODE_CLASS_MAPPINGS["FlashDLSS5FrameInterpolation"] = RH_DLSS5FrameInterpolation
+NODE_DISPLAY_NAME_MAPPINGS["FlashDLSS5FrameInterpolation"] = "Flash DLSS5 Frame Interpolation"
+
+
+# Classical motion-compensated fallback for non-NVIDIA and older devices.
+try:
+    from .optical_flow_nodes import (
+        NODE_CLASS_MAPPINGS as OPTICAL_FLOW_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as OPTICAL_FLOW_DISPLAY_NAME_MAPPINGS,
+    )
+except ImportError:  # pragma: no cover
+    from optical_flow_nodes import (
+        NODE_CLASS_MAPPINGS as OPTICAL_FLOW_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as OPTICAL_FLOW_DISPLAY_NAME_MAPPINGS,
+    )
+
+NODE_CLASS_MAPPINGS.update(OPTICAL_FLOW_NODE_CLASS_MAPPINGS)
+NODE_DISPLAY_NAME_MAPPINGS.update(OPTICAL_FLOW_DISPLAY_NAME_MAPPINGS)
+
+
+# Target-resolution latent rescaler and generic wildcard connector.
+try:
+    from .latent_rescale_node import (
+        NODE_CLASS_MAPPINGS as LATENT_RESCALE_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as LATENT_RESCALE_DISPLAY_NAME_MAPPINGS,
+    )
+    from .universal_connector import (
+        NODE_CLASS_MAPPINGS as UNIVERSAL_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as UNIVERSAL_DISPLAY_NAME_MAPPINGS,
+    )
+except ImportError:  # pragma: no cover
+    from latent_rescale_node import (
+        NODE_CLASS_MAPPINGS as LATENT_RESCALE_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as LATENT_RESCALE_DISPLAY_NAME_MAPPINGS,
+    )
+    from universal_connector import (
+        NODE_CLASS_MAPPINGS as UNIVERSAL_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as UNIVERSAL_DISPLAY_NAME_MAPPINGS,
+    )
+
+NODE_CLASS_MAPPINGS.update(LATENT_RESCALE_NODE_CLASS_MAPPINGS)
+NODE_DISPLAY_NAME_MAPPINGS.update(LATENT_RESCALE_DISPLAY_NAME_MAPPINGS)
+NODE_CLASS_MAPPINGS.update(UNIVERSAL_NODE_CLASS_MAPPINGS)
+NODE_DISPLAY_NAME_MAPPINGS.update(UNIVERSAL_DISPLAY_NAME_MAPPINGS)

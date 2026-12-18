@@ -115,3 +115,77 @@ def test_statistics_return_python_scalars():
     assert result[:3] == (0.0, 3.0, 1.5)
     assert result[3] == pytest.approx(values.std(unbiased=False).item())
     assert result[4] == pytest.approx(3.5**0.5)
+
+
+def test_rescale_latent_contain_preserves_aspect_and_pads_center():
+    from latent_ops import rescale_latent
+
+    source = lat(torch.ones(1, 4, 8, 16), noise_mask=torch.ones(1, 1, 8, 16), tag="keep")
+    result = rescale_latent(
+        source, target_width=64, target_height=64, vae_scale=8,
+        fit_mode="contain", interpolation="nearest", padding_mode="zeros",
+    )
+    assert result["samples"].shape == (1, 4, 8, 8)
+    assert torch.all(result["samples"][:, :, 2:6] == 1)
+    assert torch.all(result["samples"][:, :, :2] == 0)
+    assert torch.all(result["samples"][:, :, 6:] == 0)
+    assert result["noise_mask"].shape == (1, 1, 8, 8)
+    assert result["tag"] == "keep"
+
+
+def test_rescale_latent_cover_crops_and_stretch_uses_exact_canvas():
+    from latent_ops import rescale_latent
+
+    source = lat(torch.arange(8 * 16).reshape(1, 1, 8, 16))
+    cover = rescale_latent(
+        source, target_width=64, target_height=64, vae_scale=8,
+        fit_mode="cover", interpolation="nearest",
+    )
+    stretch = rescale_latent(
+        source, target_width=64, target_height=64, vae_scale=8,
+        fit_mode="stretch", interpolation="nearest",
+    )
+    assert cover["samples"].shape == (1, 1, 8, 8)
+    assert stretch["samples"].shape == (1, 1, 8, 8)
+    assert not torch.equal(cover["samples"], stretch["samples"])
+
+
+def test_rescale_latent_supports_5d_video_and_preserves_frame_count():
+    from latent_ops import rescale_latent
+
+    source = lat(torch.randn(2, 4, 5, 8, 16), marker="video")
+    result = rescale_latent(
+        source, target_width=96, target_height=64, vae_scale=8,
+        fit_mode="contain", interpolation="bilinear",
+    )
+    assert result["samples"].shape == (2, 4, 5, 8, 12)
+    assert result["marker"] == "video"
+
+
+def test_rescale_latent_uses_connected_vae_scale_when_available():
+    from latent_ops import rescale_latent
+
+    class VAE:
+        downscale_ratio = 8
+
+    source = lat(torch.ones(1, 4, 8, 8))
+    result = rescale_latent(
+        source, target_width=1024, target_height=512, vae_scale=16,
+        vae=VAE(), fit_mode="stretch",
+    )
+    assert result["samples"].shape == (1, 4, 64, 128)
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"target_width": 0, "target_height": 64, "vae_scale": 8},
+    {"target_width": 64, "target_height": -1, "vae_scale": 8},
+    {"target_width": 64, "target_height": 64, "vae_scale": 0},
+    {"target_width": 64, "target_height": 64, "vae_scale": 8, "fit_mode": "unknown"},
+    {"target_width": 64, "target_height": 64, "vae_scale": 8, "interpolation": "unknown"},
+    {"target_width": 64, "target_height": 64, "vae_scale": 8, "padding_mode": "unknown"},
+])
+def test_rescale_latent_rejects_invalid_settings(kwargs):
+    from latent_ops import rescale_latent
+
+    with pytest.raises((TypeError, ValueError)):
+        rescale_latent(lat(torch.ones(1, 4, 8, 8)), **kwargs)

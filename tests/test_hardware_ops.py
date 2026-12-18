@@ -19,7 +19,7 @@ def fake_device_info(vendor="NVIDIA", backend="cuda", free=8 * 1024**3, total=12
 
 
 @pytest.mark.parametrize("vendor,backend", [
-    ("NVIDIA", "cuda"), ("AMD", "cuda"), ("Intel", "xpu"), ("CPU", "cpu")
+    ("NVIDIA", "cuda"), ("AMD", "cuda"), ("CPU", "cpu")
 ])
 def test_vram_plan_returns_safe_workload_recommendations_for_supported_backends(monkeypatch, vendor, backend):
     monkeypatch.setattr(hardware_ops, "hardware_info", lambda: fake_device_info(vendor, backend))

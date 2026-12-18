@@ -42,7 +42,7 @@ def _memory_from_torch() -> tuple[str, str, int | None, int | None, str]:
             return f"cuda:{index}", torch.cuda.get_device_name(index), int(free), int(total), "torch.cuda"
         except Exception:
             pass
-    for backend_name in ("xpu", "musa", "mlu", "npu"):
+    for backend_name in ("musa", "mlu", "npu"):
         backend = getattr(torch, backend_name, None)
         try:
             if backend is not None and backend.is_available():
@@ -79,8 +79,6 @@ def hardware_info() -> dict[str, Any]:
         vendor = "NVIDIA"
     elif "AMD" in name_upper or "RADEON" in name_upper:
         vendor = "AMD"
-    elif "INTEL" in name_upper or "ARC" in name_upper:
-        vendor = "Intel"
     elif backend in {"mps"}:
         vendor = "Apple"
     elif backend == "cpu":

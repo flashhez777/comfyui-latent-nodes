@@ -1,12 +1,16 @@
 [project]
 name = "comfyui-latent-nodes"
-version = "0.3.0"
-description = "ComfyUI latent processing, model inference, NVIDIA DLSS-NR bridge and temporal rendering nodes."
+version = "0.4.0"
+description = "ComfyUI latent, RH DLSS5/NGX, cross-vendor GPU optimization, Triton/SageAttention and video rendering nodes."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "GPL-3.0-only" }
 authors = [{ name = "flashhez777" }]
-dependencies = []
+dependencies = ["numpy>=1.24"]
+
+[project.optional-dependencies]
+optical-flow = ["opencv-python-headless>=4.8"]
+video = ["av>=10.0", "imageio-ffmpeg>=0.4.9"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
