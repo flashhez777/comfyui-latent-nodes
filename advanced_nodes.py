@@ -173,7 +173,7 @@ class FlashAutoVRAMManager:
     CATEGORY = "Flash/Neural Rendering/Hardware"
     DESCRIPTION = (
         "Inspect ComfyUI VRAM and recommend tile/video settings. Estimate visual latent tokens "
-        "using VAE scale and latent patch size, then cap resolution or frame count to a configurable "
+        "using VAE scale and latent patch size, then recommend a resolution/frame limit for a configurable "
         "token budget. Token limits are advisory; connect the recommended dimensions/frame count "
         "to downstream nodes to enforce them."
     )
