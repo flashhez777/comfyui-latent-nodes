@@ -135,7 +135,7 @@ def select_attention_backend(
 try:
     import triton
     import triton.language as tl
-except Exception:  # Triton remains optional for CPU, Intel XPU and older setups.
+except Exception:  # Triton remains optional for CPU and unsupported accelerator backends.
     triton = None
     tl = None
 
