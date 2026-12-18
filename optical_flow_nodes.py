@@ -25,7 +25,7 @@ class FlashOpticalFlowFrameInterpolator:
     CATEGORY = "Flash/Neural Rendering/Video"
     DESCRIPTION = (
         "Create intermediate frames using CPU OpenCV DIS/Farneback optical flow. Works with "
-        "NVIDIA, AMD, Intel, Apple and CPU ComfyUI builds because flow runs on CPU. Falls back "
+        "ComfyUI builds on any GPU vendor or CPU because flow runs on CPU. Falls back "
         "to linear blends when OpenCV is missing or a scene cut is detected; not AI generation."
     )
 
