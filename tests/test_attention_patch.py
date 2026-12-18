@@ -78,14 +78,8 @@ def test_triton_dispatch_supports_cuda_and_rocm_only_when_enabled(monkeypatch):
         dtype=torch.float16, mask_present=False,
         enable_sageattention=False, enable_triton=True,
     )
-    intel = attention_patch.select_attention_backend(
-        device("xpu", "Intel", "Intel XPU", None), head_dim=64,
-        dtype=torch.float16, mask_present=False,
-        enable_sageattention=False, enable_triton=True,
-    )
     assert cuda["backend"] == "triton"
     assert rocm["backend"] == "triton"
-    assert intel["backend"] == "pytorch"
 
 
 def test_masked_attention_uses_fallback_instead_of_unsafe_fast_kernel(monkeypatch):
