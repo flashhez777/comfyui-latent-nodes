@@ -4,9 +4,9 @@ A ComfyUI custom-node suite for latent manipulation, NVIDIA NGX/DLSS5 image and 
 
 ## Hardware scope and DLSS5 distinction
 
-The branded NVIDIA DLSS 5 feature announcement and the RH-RunningHub NGX Feature 18 integration in this repository are not interchangeable compatibility claims. The upstream RH integration documents a user-supplied 310.8 neural-rendering runtime with a universal RTX 20–50 build and optional RTX 30/40 lineage DLLs; it reports end-to-end testing on RTX 4090 and RTX 6000D, while RTX 30 support is marked untested. Stock SDK/runtime builds may be more restrictive. These claims apply only to compatible NVIDIA RTX hardware, drivers and legally obtained runtime files—not AMD or Intel GPUs. Check the upstream GPU matrix and your exact runtime before use.
+The branded NVIDIA DLSS 5 feature announcement and the RH-RunningHub NGX Feature 18 integration in this repository are not interchangeable compatibility claims. The upstream RH integration documents a user-supplied 310.8 neural-rendering runtime with a universal RTX 20–50 build and optional RTX 30/40 lineage DLLs; it reports end-to-end testing on RTX 4090 and RTX 6000D, while RTX 30 support is marked untested. Stock SDK/runtime builds may be more restrictive. These claims apply only to compatible NVIDIA RTX hardware, drivers and legally obtained runtime files; they do not extend to other GPU vendors. Check the upstream GPU matrix and your exact runtime before use.
 
-The cross-vendor optimization nodes are independent of DLSS5. They use capabilities exposed by the installed PyTorch/ComfyUI runtime and keep older NVIDIA, AMD, Intel and CPU devices on supported fallback paths. They do not attempt to load NVIDIA NGX or SageAttention on unsupported vendors. A rendered RGB frame also cannot recreate all engine-authored geometry/material buffers required by game-integrated rendering.
+The cross-vendor optimization nodes are independent of DLSS5. They use capabilities exposed by the installed PyTorch/ComfyUI runtime and keep older NVIDIA, AMD and CPU devices on supported fallback paths. They do not attempt to load NVIDIA NGX or SageAttention on unsupported vendors. A rendered RGB frame also cannot recreate all engine-authored geometry/material buffers required by game-integrated rendering.
 
 This project therefore exposes two separate inference paths:
 
@@ -53,7 +53,7 @@ The experimental auto node selects its VapourSynth bridge only after its strict 
 | **Flash Temporal Video Reconstruction** | Reproject previous-frame history with backward motion, reject depth mismatches and reset at scene cuts. |
 | **RH DLSS5 Enhance / Flash DLSS5 Neural Rendering** | NGX Feature 18 image/video enhancement, optional 1.5x–3x upscale and automatic 1K/2K/4K/8K target buckets. IMAGE batches expose IMAGE and VIDEO results; in-memory VIDEO inputs expose both, while file-backed streaming preserves bounded RAM. Windows D3D12 and Linux/Wine backends. |
 | **RH DLSS5 Frame Interpolation / Flash DLSS5 Frame Interpolation** | NVIDIA DLSS frame generation (2x/3x/4x) with streamed video output and optional source-audio passthrough. |
-| **Flash GPU Optimization Advisor** | Report CUDA/ROCm/XPU/MPS/CPU runtime, precision hints, SDPA/optional package availability and conservative batch/window settings. |
+| **Flash GPU Optimization Advisor** | Report CUDA/ROCm/MPS/CPU runtime, precision hints, SDPA/optional package availability and conservative batch/window settings. |
 | **Flash Attention Diagnostics** | Inspect PyTorch SDPA and installed SageAttention, Triton, FlashAttention and xFormers packages without claiming they are active. |
 | **Flash Attention Optimizer Patch** | Clone a ComfyUI MODEL and attach a per-model Boolean-controlled SageAttention/Triton attention override with a configurable head-width range and PyTorch fallback. |
 | **Flash Memory Reclaimer** | Collect unused Python objects and optionally clear the active PyTorch allocator cache. |
@@ -100,7 +100,7 @@ The RH DLSS5 integration is enabled by the node's own runtime discovery. The Enh
 
 At minimum, the user supplies a compatible `nvngx_dlssnr.dll`; upscaling above 1x also requires the ordinary `nvngx_dlss.dll` carrier. On Linux/Wine, the NGX loader core `_nvngx.dll` and the correctly configured Wine/DXVK-NVAPI/vkd3d-proton environment are also required. Frame interpolation requires a separate `models/dlss5/dlssg/` runtime containing `dlssg-worker.exe`, NVIDIA's `nvngx.dll`, `_nvngx.dll` and `nvngx_dlssg.dll`. The worker executable is from an MIT-licensed lineage; the NVIDIA runtime files remain proprietary and user-supplied.
 
-The upstream project reports a 310.8 universal runtime for RTX 20–50 and optional RTX 30/40 lineage DLLs. Its published matrix marks RTX 40 and RTX 50/RTX 6000D as tested, while RTX 30 is not yet tested. Stock SDK builds may only cover RTX 50. Runtime compatibility depends on the exact DLL build, driver and platform; do not infer support merely from the GPU family. The upstream Windows backend is an in-process D3D12/NGX bridge; the Linux path runs a host worker under Wine. AMD and Intel do not run NVIDIA NGX/DLSS frame generation.
+The upstream project reports a 310.8 universal runtime for RTX 20–50 and optional RTX 30/40 lineage DLLs. Its published matrix marks RTX 40 and RTX 50/RTX 6000D as tested, while RTX 30 is not yet tested. Stock SDK builds may only cover RTX 50. Runtime compatibility depends on the exact DLL build, driver and platform; do not infer support merely from the GPU family. The upstream Windows backend is an in-process D3D12/NGX bridge; the Linux path runs a host worker under Wine. Non-NVIDIA GPUs do not run NVIDIA NGX/DLSS frame generation.
 
 ## Portable ComfyUI model backend
 
@@ -149,7 +149,7 @@ The limiter is an estimator and recommendation stage, not a model tokenizer, har
 | `enable_width_range` | `true` | Apply an inclusive attention head-width filter. |
 | `minimum_head_width` / `maximum_head_width` | `64` / `128` | Head dimension range in elements, not the image width. |
 
-SageAttention's upstream standard path pads supported head widths up to 64/128 and rejects dimensions above 128; the patch follows that documented bound. SageAttention is NVIDIA CUDA-specific in this integration; it is not force-enabled on AMD ROCm, Intel XPU, Apple MPS or legacy GPUs. Triton is separately gated for PyTorch CUDA/HIP devices where the Triton runtime is installed; its kernel path requires unmasked FP16/BF16 attention and compatible Q/K/V shapes. Masked, unsupported, out-of-range or failed calls use the model's original ComfyUI attention function.
+SageAttention's upstream standard path pads supported head widths up to 64/128 and rejects dimensions above 128; the patch follows that documented bound. SageAttention is NVIDIA CUDA-specific in this integration; it is not force-enabled on AMD ROCm, Apple MPS or legacy GPUs. Triton is separately gated for PyTorch CUDA/HIP devices where the Triton runtime is installed; its kernel path requires unmasked FP16/BF16 attention and compatible Q/K/V shapes. Masked, unsupported, out-of-range or failed calls use the model's original ComfyUI attention function.
 
 The two acceleration booleans are independent. If both are enabled, compatible NVIDIA devices prefer SageAttention; other supported CUDA/HIP devices may use Triton. All other cases fall back. The patch does not install compilers, replace site-packages, set global PyTorch flags, or promise that package presence alone proves a kernel can compile. Test exact driver, PyTorch, CUDA/ROCm, Triton, SageAttention and GPU combinations before production use.
 
