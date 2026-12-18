@@ -41,7 +41,7 @@ import importlib  # noqa: E402
 
 fg = importlib.import_module(_PKG_NAME + ".dlss5nr.fg")  # noqa: E402
 decoder = importlib.import_module(_PKG_NAME + ".dlss5nr.decoder")  # noqa: E402
-nodes = importlib.import_module(_PKG_NAME + ".nodes")  # noqa: E402
+nodes = importlib.import_module(_PKG_NAME + ".dlss5_nodes")  # noqa: E402
 motion = importlib.import_module(_PKG_NAME + ".dlss5nr.motion")  # noqa: E402
 
 try:
