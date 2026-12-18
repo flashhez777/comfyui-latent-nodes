@@ -322,21 +322,15 @@ class FlashDLSSNRRender:
         skin_structure, auto_mask, depth_inverted, motion_encoding,
         runtime_config="", depth=None, motion_vectors=None, effect_mask=None,
     ):
-        return run_dlss_nr(
+        result, report = run_dlss_nr(
             image, runtime_config=runtime_config or None, depth=depth,
             motion_vectors=motion_vectors, motion_encoding=motion_encoding,
             style=style, style_strength=style_strength, intensity=intensity,
             local_structure=local_structure, skin_structure=skin_structure,
             auto_mask=auto_mask, depth_inverted=depth_inverted,
             effect_mask=effect_mask,
-        )[0:1] + (run_dlss_nr(
-            image, runtime_config=runtime_config or None, depth=depth,
-            motion_vectors=motion_vectors, motion_encoding=motion_encoding,
-            style=style, style_strength=style_strength, intensity=intensity,
-            local_structure=local_structure, skin_structure=skin_structure,
-            auto_mask=auto_mask, depth_inverted=depth_inverted,
-            effect_mask=effect_mask,
-        )[1],)
+        )
+        return (result, report)
 
 
 class FlashTemporalVideoReconstruction:
