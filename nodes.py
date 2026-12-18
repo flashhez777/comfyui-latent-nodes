@@ -334,3 +334,19 @@ NODE_CLASS_MAPPINGS["FlashDLSS5Enhance"] = RH_DLSS5Enhance
 NODE_DISPLAY_NAME_MAPPINGS["FlashDLSS5Enhance"] = "Flash DLSS5 Neural Rendering"
 NODE_CLASS_MAPPINGS["FlashDLSS5FrameInterpolation"] = RH_DLSS5FrameInterpolation
 NODE_DISPLAY_NAME_MAPPINGS["FlashDLSS5FrameInterpolation"] = "Flash DLSS5 Frame Interpolation"
+
+
+# Classical motion-compensated fallback for non-NVIDIA and older devices.
+try:
+    from .optical_flow_nodes import (
+        NODE_CLASS_MAPPINGS as OPTICAL_FLOW_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as OPTICAL_FLOW_DISPLAY_NAME_MAPPINGS,
+    )
+except ImportError:  # pragma: no cover
+    from optical_flow_nodes import (
+        NODE_CLASS_MAPPINGS as OPTICAL_FLOW_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as OPTICAL_FLOW_DISPLAY_NAME_MAPPINGS,
+    )
+
+NODE_CLASS_MAPPINGS.update(OPTICAL_FLOW_NODE_CLASS_MAPPINGS)
+NODE_DISPLAY_NAME_MAPPINGS.update(OPTICAL_FLOW_DISPLAY_NAME_MAPPINGS)
