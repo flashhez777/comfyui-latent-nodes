@@ -1,64 +1,101 @@
-# Flash ComfyUI Latent Nodes
+# Flash ComfyUI Latent & Neural Rendering Nodes
 
-A focused collection of non-destructive latent-processing nodes for [ComfyUI](https://github.com/Comfy-Org/ComfyUI). The package uses ComfyUI's standard custom-node interface and PyTorch operations already available in a ComfyUI installation. It does not install models, contact external services, or change global PyTorch random state.
+A ComfyUI custom-node suite for latent manipulation, model-guided neural-render workflows, temporal stabilization, and tiled image processing. Built on the PyTorch runtime already provided by ComfyUI; no extra runtime package is required.
 
-## Included nodes
+> **DLSS 5 compatibility note:** These nodes are DLSS-inspired workflow tools, not NVIDIA DLSS 5. They do not load, reproduce, or claim to call NVIDIA's proprietary DLSS 5 model or SDK. NVIDIA describes DLSS 5 as a 3D-guided generative rendering stage grounded in game-engine color, motion and scene data. NVIDIA's developer forum stated on November 20, 2026 that the DLSS 5 SDK was not yet generally available. This repository therefore provides ComfyUI-side guide preparation, source-preserving composition and optimization that can be used with compatible ComfyUI models. It is not an official NVIDIA integration.
+
+## Node groups
+
+### Latent processing
 
 | Node | Purpose |
 | --- | --- |
-| **Flash Latent Scale** | Multiply latent amplitude while preserving the original latent metadata. |
-| **Flash Latent Resize** | Resize width and height; also resize the temporal dimension for video latents. Attached `noise_mask` data is kept aligned. |
-| **Flash Latent Blend** | Linearly blend two latents. The second latent is resized and batch-broadcast to match the first. |
-| **Flash Latent Masked Blend** | Blend a second latent over the first where a ComfyUI mask is white. Supports standard image masks and video masks. |
-| **Flash Latent Noise** | Add deterministic Gaussian or uniform noise, or blend toward generated noise using a local seed. |
-| **Flash Latent Normalize** | Normalize root-mean-square (RMS) amplitude per sample or independently per channel. Zero latents remain finite and zero. |
-| **Flash Latent Sharpen** | Apply an unsharp-mask high-pass operation in latent space. |
-| **Flash Latent Statistics** | Return minimum, maximum, mean, population standard deviation, and RMS as numeric outputs. |
+| **Flash Latent Scale** | Adjust latent amplitude while preserving metadata. |
+| **Flash Latent Resize** | Resize 4D image or 5D video latents and attached noise masks. |
+| **Flash Latent Blend** | Blend two latents after compatible shape and batch alignment. |
+| **Flash Latent Masked Blend** | Blend latents with an image or video mask. |
+| **Flash Latent Noise** | Add seeded Gaussian or uniform noise without changing global RNG state. |
+| **Flash Latent Normalize** | Normalize RMS per sample or channel. |
+| **Flash Latent Sharpen** | Apply latent-space unsharp masking. |
+| **Flash Latent Statistics** | Return min, max, mean, population standard deviation and RMS. |
 
-All processing nodes return a new latent dictionary and do not mutate the input dictionary or its `samples` tensor. Extra latent metadata is retained. For two-input blend nodes, metadata is taken from the first latent.
+### Neural rendering and scene guidance
+
+| Node | Purpose |
+| --- | --- |
+| **Flash Neural Render Prep (DLSS-style)** | Align a rendered frame with optional depth, normals, albedo, motion vectors and region mask. Can reduce inference dimensions before a connected image model. |
+| **Flash Neural Render Composite** | Restore a generated image to source dimensions, apply a region mask, blend the model output and reintroduce original high-frequency detail. |
+| **Flash Temporal Stabilize** | Causally reduce frame-to-frame flicker, optionally using backward motion vectors. |
+
+### VRAM and image-size optimization
+
+| Node | Purpose |
+| --- | --- |
+| **Flash Render Tile Split** | Divide images into overlapping, edge-padded tiles that can be sent through an image model in smaller batches. |
+| **Flash Render Tile Merge** | Feather and merge processed tiles; supports uniform-resolution upscaling. |
+
+## Recommended neural-render workflow
+
+1. Connect the original IMAGE render to **Flash Neural Render Prep**.
+2. Optionally connect depth, surface normals, albedo, backward motion vectors and an edit-region MASK. The guides are resized and batch-aligned to the working frame.
+3. Set render_scale below 1.0 to reduce the input dimensions and peak model workload. The original source and mask are retained in render_context.
+4. Send render_frame through your chosen ComfyUI image-to-image, ControlNet, adapter or other compatible model workflow. Use depth_guide, normal_guide, albedo_guide and motion_guide with model nodes that accept those kinds of image guidance. These are guide tensors, not a model or conditioning interface by themselves.
+5. Connect the generated result and render_context to **Flash Neural Render Composite**. The output is restored to the original source dimensions. Black mask pixels protect the source; white pixels permit the generated result. tone_intensity controls the generated-image blend and structure_intensity controls original high-frequency detail reinsertion.
+
+The prep node accepts a depth IMAGE with one or three channels, RGB normals/albedo, and a two-channel motion-vector IMAGE. The motion guide output is packed into a three-channel IMAGE (X, Y, zero) for compatibility with common image sockets; the original two-channel motion tensor remains in the context. Missing guide maps are emitted as neutral defaults.
+
+render_scale is a model-workload tradeoff, not a quality upscaler. The composite node resizes the model output back to the original dimensions, but it cannot recreate detail the model did not produce.
+
+## Temporal workflow
+
+Connect a frame sequence as a ComfyUI IMAGE batch to **Flash Temporal Stabilize**. With motion vectors, each vector is interpreted as a backward pixel displacement from the current frame to the sample location in the previous frame. Without motion vectors, the node uses same-pixel temporal blending; this can ghost moving objects, so flow guidance is recommended for motion-heavy footage. A mask can limit stabilization to selected regions.
+
+## Tiled low-VRAM workflow
+
+1. Connect an IMAGE to **Flash Render Tile Split**.
+2. Process the tile batch with an image model or upscaler.
+3. Connect the processed tile batch and layout output to **Flash Render Tile Merge**.
+
+Use the same tile order and tile count returned by the splitter. Each processed tile must have a consistent square size and the same horizontal and vertical scale. The merger supports uniform enlargement such as 2x or 4x. Overlap is feathered to reduce seams. Tiling reduces per-pass image size, but does not reduce the memory required by models that keep their full weights resident; process tiles in smaller batches when the model workflow allows it.
+
+## Technical behavior and boundaries
+
+- Image inputs use ComfyUI's standard [B,H,W,C] IMAGE layout; masks use [B,H,W].
+- The latent nodes continue to support [B,C,H,W] image latents and [B,C,T,H,W] video latents.
+- Scene guides and source frames are batch-broadcast only when their batch size is one or matches the primary input.
+- Source pixels outside the edit mask remain unchanged by the composite stage.
+- Temporal stabilization is causal and deterministic for identical inputs; it is not an optical-flow estimator.
+- This package does not synthesize depth, normals or motion vectors. Supply those from a renderer, depth/normal estimator or optical-flow node.
+- This package does not activate NVIDIA Tensor Cores directly. PyTorch operations execute on the device selected by ComfyUI; tiled processing can reduce spatial activation memory for compatible downstream workflows.
 
 ## Installation
 
-1. Open your ComfyUI `custom_nodes` directory.
-2. Clone this repository into it:
+Clone into ComfyUI/custom_nodes:
 
-   ```bash
-   git clone https://github.com/flashhez777/comfyui-latent-nodes.git
-   ```
+~~~bash
+git clone https://github.com/flashhez777/comfyui-latent-nodes.git
+~~~
 
-3. Restart ComfyUI.
-4. Find the nodes under the **Flash/Latent** categories, or search for `Flash Latent`.
-
-No additional Python packages are required beyond the PyTorch runtime included with ComfyUI.
-
-## Latent formats
-
-Image latents use the standard `[B, C, H, W]` layout. Video latents use `[B, C, T, H, W]`. Operations that align two latents require the same rank and channel count. A secondary batch of size one is broadcast to match the primary batch; other incompatible batch sizes are reported as clear errors.
-
-The resize node uses bilinear interpolation by default for image latents and maps that choice to trilinear interpolation for video latents. Its `temporal_scale` input only affects 5D video latents. Resizing keeps an attached ComfyUI `noise_mask` aligned with the output dimensions.
-
-## Noise behavior
-
-- **Add**: `output = input + noise × strength`.
-- **Blend**: `output = lerp(input, noise, strength)`.
-- **Gaussian** noise is standard normal; **uniform** noise is sampled in `[-1, 1]`.
-- The same seed, device, shape, dtype, distribution, and settings produce the same result. Noise generation uses a local `torch.Generator` and does not reseed the global RNG.
-
-## Masked blend behavior
-
-White mask values select the second latent; black values retain the first latent. Gray values interpolate between them. The mask is clamped to `[0, 1]`, resized to the primary latent, and can be multiplied by the `strength` control. Standard `[B, H, W]` and `[B, 1, H, W]` masks are supported for image latents and broadcast across the temporal axis for video latents. Explicit video masks can use `[B, 1, T, H, W]`.
+Restart ComfyUI and search for Flash Latent, Flash Neural Render or Flash Render Tile.
 
 ## Development and tests
 
-The tensor operations are isolated in `latent_ops.py`, so they can be tested without booting the ComfyUI server.
+The tensor operations are isolated from the ComfyUI server, allowing CPU unit tests:
 
-```bash
+~~~bash
 python -m pip install pytest torch
 python -m pytest -q
-```
+~~~
 
-The tests cover 2D and video latent shapes, metadata preservation, deterministic noise, mask broadcasting, edge cases, and numeric diagnostics.
+The test suite covers latent operations, image/video guide preparation, masks, compositing, temporal stabilization, tile round-trips, scaled tile merges and node registration.
+
+## NVIDIA technical references
+
+- [NVIDIA DLSS 5: Generative Neural Rendering research overview](https://research.nvidia.com/labs/adlr/DLSS5/)
+- [NVIDIA developer technical blog: DLSS 5 and 3D-guided neural rendering](https://developer.nvidia.com/blog/whats-new-for-game-developers-dlss-5-with-3d-guided-neural-rendering-nvidia-ace-updates-and-new-rtx-kit-capabilities/)
+- [NVIDIA DLSS developer resources and Streamline integration](https://developer.nvidia.com/rtx/dlss)
+- [NVIDIA developer forum: DLSS 5 SDK access discussion](https://forums.developer.nvidia.com/t/official-dlss-5-neural-rendering-plugin-access-for-unreal-engine-5-8-2/382731)
 
 ## License
 
-GPL-3.0-only. See [LICENSE](LICENSE).
+GPL-3.0-only. See LICENSE.
