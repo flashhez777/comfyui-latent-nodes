@@ -84,3 +84,70 @@ def test_comfy_memory_api_uses_total_free_not_allocator_only_free(monkeypatch):
     assert free == 10 * 1024**3
     assert total == 24 * 1024**3
     assert source == "ComfyUI model_management"
+
+
+def test_visual_token_budget_caps_frame_count_before_reducing_resolution():
+    result = hardware_ops.plan_visual_token_budget(
+        width=1920, height=1080, frames=4,
+        max_visual_tokens=20000, vae_scale=8, latent_patch_size=2,
+        policy="Preserve resolution",
+    )
+    assert result["estimated_tokens"] == 32640
+    assert result["recommended_frames"] == 2
+    assert result["recommended_width"] == 1920
+    assert result["recommended_height"] == 1080
+    assert result["recommended_tokens"] == 16320
+    assert result["recommended_tokens"] <= 20000
+    assert result["limit_applied"] is True
+
+
+def test_visual_token_budget_reduces_spatial_grid_when_single_frame_exceeds_limit():
+    result = hardware_ops.plan_visual_token_budget(
+        width=4096, height=4096, frames=1,
+        max_visual_tokens=4096, vae_scale=8, latent_patch_size=2,
+        policy="Preserve resolution",
+    )
+    assert result["recommended_frames"] == 1
+    assert result["recommended_width"] < 4096
+    assert result["recommended_height"] < 4096
+    assert result["recommended_tokens"] <= 4096
+    assert result["recommended_tokens"] >= 1
+
+
+def test_visual_token_budget_preserves_frames_by_downscaling_spatial_grid():
+    result = hardware_ops.plan_visual_token_budget(
+        width=1920, height=1080, frames=4,
+        max_visual_tokens=20000, vae_scale=8, latent_patch_size=2,
+        policy="Preserve frames",
+    )
+    assert result["recommended_frames"] == 4
+    assert result["recommended_width"] < 1920
+    assert result["recommended_height"] < 1080
+    assert result["recommended_tokens"] <= 20000
+    assert result["recommended_tokens"] >= 4
+
+
+def test_visual_token_budget_zero_disables_limiter_without_changing_request():
+    result = hardware_ops.plan_visual_token_budget(
+        width=1920, height=1080, frames=4,
+        max_visual_tokens=0, vae_scale=8, latent_patch_size=2,
+    )
+    assert result["limit_applied"] is False
+    assert result["recommended_width"] == 1920
+    assert result["recommended_height"] == 1080
+    assert result["recommended_frames"] == 4
+    assert result["recommended_tokens"] == result["estimated_tokens"]
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"width": 0, "height": 10, "frames": 1},
+    {"width": 10, "height": 0, "frames": 1},
+    {"width": 10, "height": 10, "frames": 0},
+    {"width": 10, "height": 10, "frames": 1, "max_visual_tokens": -1},
+    {"width": 10, "height": 10, "frames": 1, "vae_scale": 0},
+    {"width": 10, "height": 10, "frames": 1, "latent_patch_size": 0},
+    {"width": 10, "height": 10, "frames": 1, "policy": "Aggressive"},
+])
+def test_visual_token_budget_rejects_invalid_requests(kwargs):
+    with pytest.raises(ValueError):
+        hardware_ops.plan_visual_token_budget(**kwargs)
