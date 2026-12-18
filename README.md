@@ -40,7 +40,7 @@ The auto node selects the NVIDIA path only after its hardware, OS, file, hash (w
 
 | Node | Purpose |
 | --- | --- |
-| **Flash Auto VRAM Manager** | Inspect ComfyUI's selected device and available memory; recommend tile, overlap, micro-batch and video-window settings. |
+| **Flash Auto VRAM Manager** | Inspect ComfyUI's selected device and available memory; recommend tile, overlap, micro-batch, video-window and visual latent-token budgets. |
 | **Flash ComfyUI Model Neural Render** | Run a connected ComfyUI model through VAE encode, native KSampler and VAE decode, with batch limiting and optional tiled VAE. |
 | **Flash Neural Render (Auto GPU Backend)** | Use the configured NVIDIA bridge only when preflight passes; otherwise use the connected ComfyUI model. |
 | **Flash DLSS-NR Runtime Status** | Check the local NVIDIA bridge configuration, x64 binaries, optional runtime hash and plugin load. |
@@ -98,14 +98,14 @@ The automatic backend does not create a model for you. It requires a real connec
 
 ## Automatic VRAM management
 
-**Flash Auto VRAM Manager** reports the active ComfyUI device, detected vendor, available/total memory (when queryable), estimated usable budget and conservative recommendations for tile size, overlap, batch size and video window.
+**Flash Auto VRAM Manager** reports the active ComfyUI device, detected vendor, available/total memory (when queryable), estimated usable budget and conservative recommendations for tile size, overlap, batch size, video window and visual latent-token count.
 
 The model-inference node uses those recommendations to:
 
 - reduce image micro-batch size before invoking KSampler;
 - use tiled VAE encode/decode when selected and supported by the connected VAE;
 - keep memory planning advisory and let ComfyUI manage model offload;
-- report the selected tile dimensions, overlap and detected device.
+- report the selected tile dimensions, overlap and detected device.\n- estimate visual latent tokens and recommend a width/height/frame cap using the configured budget.
 
 The planner subtracts a configurable safety margin and memory reserve. Its estimate cannot know every model's activation size, allocator fragmentation, custom nodes, adapters, ControlNet weights or runtime copies. It is not a hard VRAM reservation or a guarantee against out-of-memory errors. When the connected VAE does not provide tiled methods, the node falls back to its standard encode/decode methods and reports that fact.
 
