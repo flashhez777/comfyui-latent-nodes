@@ -105,9 +105,18 @@ The model-inference node uses those recommendations to:
 - reduce image micro-batch size before invoking KSampler;
 - use tiled VAE encode/decode when selected and supported by the connected VAE;
 - keep memory planning advisory and let ComfyUI manage model offload;
-- report the selected tile dimensions, overlap and detected device.\n- estimate visual latent tokens and recommend a width/height/frame cap using the configured budget.
+- report the selected tile dimensions, overlap and detected device.
+- estimate visual latent tokens and recommend a width/height/frame cap using the configured budget.
 
 The planner subtracts a configurable safety margin and memory reserve. Its estimate cannot know every model's activation size, allocator fragmentation, custom nodes, adapters, ControlNet weights or runtime copies. It is not a hard VRAM reservation or a guarantee against out-of-memory errors. When the connected VAE does not provide tiled methods, the node falls back to its standard encode/decode methods and reports that fact.
+
+### Visual latent-token limiter
+
+The manager adds a configurable `max_visual_tokens` budget (default 262,144; set to `0` to disable), plus `vae_scale` and `latent_patch_size` inputs. It estimates visual tokens as `ceil(width / (vae_scale * latent_patch_size)) * ceil(height / (vae_scale * latent_patch_size)) * frames`. The patch size is model-specific: use the value documented by the connected model, or `1` for a conservative unpatched latent-grid estimate.
+
+`Preserve resolution` reduces the frame count first, and only reduces spatial resolution when a single frame exceeds the budget. `Preserve frames` keeps the requested frame count and scales spatial dimensions to fit; when the budget is smaller than the frame count, it also reduces frames because at least one token per frame is required. The node appends requested/recommended token counts and recommended width, height and frame count after the original five output sockets. Existing socket positions are preserved.
+
+The limiter is an estimator and recommendation stage, not a model tokenizer, hard attention mask or automatic image/video resizer. Connect its recommended width/height/frame outputs to downstream resizing or frame-selection nodes to enforce the recommendation. Actual transformer tokenization, memory use and context limits depend on model architecture.
 
 ## Depth-guided processing
 
