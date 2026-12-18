@@ -2,7 +2,7 @@ from nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 
 
 def test_all_nodes_are_registered_with_display_names():
-    assert len(NODE_CLASS_MAPPINGS) == 20
+    assert len(NODE_CLASS_MAPPINGS) == 27
     assert set(NODE_CLASS_MAPPINGS) == set(NODE_DISPLAY_NAME_MAPPINGS)
 
 
@@ -38,3 +38,21 @@ def test_advanced_inference_nodes_are_registered():
         "FlashTemporalVideoReconstruction", "FlashVideoDiffusionSampler",
     }
     assert expected <= set(NODE_CLASS_MAPPINGS)
+
+
+
+def test_cross_vendor_gpu_optimization_nodes_are_registered():
+    expected = {
+        "FlashGPUOptimizationAdvisor", "FlashAttentionDiagnostics", "FlashMemoryReclaimer",
+    }
+    assert expected <= set(NODE_CLASS_MAPPINGS)
+
+
+def test_dlss5_nodes_are_registered_with_legacy_and_flash_ids():
+    expected = {
+        "RH_DLSS5Enhance", "RH_DLSS5FrameInterpolation",
+        "FlashDLSS5Enhance", "FlashDLSS5FrameInterpolation",
+    }
+    assert expected <= set(NODE_CLASS_MAPPINGS)
+    assert NODE_CLASS_MAPPINGS["FlashDLSS5Enhance"] is NODE_CLASS_MAPPINGS["RH_DLSS5Enhance"]
+    assert NODE_CLASS_MAPPINGS["FlashDLSS5FrameInterpolation"] is NODE_CLASS_MAPPINGS["RH_DLSS5FrameInterpolation"]
