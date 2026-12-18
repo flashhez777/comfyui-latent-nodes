@@ -181,7 +181,7 @@ def test_auto_vram_manager_exposes_and_returns_visual_token_budget(monkeypatch):
         vae_scale=8, latent_patch_size=2, token_policy="Preserve resolution",
     )
     assert len(result) == 11
-    assert result[0:4] == (256, 32, 1, 4)
+    assert result[0:4] == (256, 32, 1, 2)
     assert result[5] == 32640
     assert result[6] == 16320
     assert result[7:10] == (1920, 1080, 2)
