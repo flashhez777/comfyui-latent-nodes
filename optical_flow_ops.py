@@ -53,7 +53,7 @@ def interpolate_frames(
     """Interpolate an IMAGE batch; result has (T-1)*multiplier+1 frames.
 
     OpenCV flow estimation runs on CPU and therefore works independently of the
-    active CUDA/ROCm/XPU/MPS backend. When flow is unavailable or a scene cut is
+    active CUDA/ROCm/MPS backend. When flow is unavailable or a scene cut is
     detected, intermediate frames use native-precision torch.lerp. Original
     endpoints are preserved without 8-bit quantization.
     """
