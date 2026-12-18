@@ -13,10 +13,16 @@ from typing import Optional
 import numpy as np
 import torch
 
-from .dlss5nr import common
-from .dlss5nr.common import DLSS5Error
-from .dlss5nr.decoder import ChunkedVideoReader, build_source
-from .dlss5nr.motion import TemporalGuideGenerator, sample_u8
+try:
+    from .dlss5nr import common
+    from .dlss5nr.common import DLSS5Error
+    from .dlss5nr.decoder import ChunkedVideoReader, build_source
+    from .dlss5nr.motion import TemporalGuideGenerator, sample_u8
+except ImportError:  # pragma: no cover - direct local test import
+    from dlss5nr import common
+    from dlss5nr.common import DLSS5Error
+    from dlss5nr.decoder import ChunkedVideoReader, build_source
+    from dlss5nr.motion import TemporalGuideGenerator, sample_u8
 
 _UPSCALE_MODES = [
     "1x (DLAA / native)",
