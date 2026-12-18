@@ -5,11 +5,11 @@ import math
 import torch
 
 try:
-    from .hardware_ops import hardware_info, plan_vram_budget
+    from .hardware_ops import hardware_info, plan_vram_budget, plan_visual_token_budget
     from .temporal_ops import temporal_reconstruct
     from .dlss_nr_backend import inspect_dlss_nr, run_dlss_nr
 except ImportError:  # pragma: no cover
-    from hardware_ops import hardware_info, plan_vram_budget
+    from hardware_ops import hardware_info, plan_vram_budget, plan_visual_token_budget
     from temporal_ops import temporal_reconstruct
     from dlss_nr_backend import inspect_dlss_nr, run_dlss_nr
 
@@ -141,7 +141,7 @@ def _comfy_image_inference(
     return output, report
 
 class FlashAutoVRAMManager:
-    """Inspect free device memory and emit conservative tile/video recommendations."""
+    """Inspect VRAM and recommend tile, video-window and visual-token budgets."""
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -153,28 +153,59 @@ class FlashAutoVRAMManager:
                 "workload": (["low", "balanced", "heavy"],),
                 "reserve_mb": ("INT", {"default": 1536, "min": 0, "max": 262144}),
                 "safety_margin": ("FLOAT", {"default": 0.2, "min": 0.0, "max": 0.8, "step": 0.05}),
+                "max_visual_tokens": ("INT", {"default": 262144, "min": 0, "max": 2147483647, "step": 1024}),
+                "vae_scale": ("INT", {"default": 8, "min": 1, "max": 128}),
+                "latent_patch_size": ("INT", {"default": 1, "min": 1, "max": 32}),
+                "token_policy": (["Preserve resolution", "Preserve frames"],),
             }
         }
 
-    RETURN_TYPES = ("INT", "INT", "INT", "INT", "STRING")
-    RETURN_NAMES = ("tile_size", "tile_overlap", "tile_batch", "video_window_frames", "memory_report")
+    RETURN_TYPES = (
+        "INT", "INT", "INT", "INT", "STRING",
+        "INT", "INT", "INT", "INT", "INT", "STRING",
+    )
+    RETURN_NAMES = (
+        "tile_size", "tile_overlap", "tile_batch", "video_window_frames", "memory_report",
+        "estimated_visual_tokens", "recommended_visual_tokens",
+        "recommended_width", "recommended_height", "recommended_frames", "token_report",
+    )
     FUNCTION = "plan"
     CATEGORY = "Flash/Neural Rendering/Hardware"
     DESCRIPTION = (
-        "Query ComfyUI's active device memory and recommend conservative tile and video "
-        "window settings. Estimates are advisory, not a VRAM guarantee."
+        "Inspect ComfyUI VRAM and recommend tile/video settings. Estimate visual latent tokens "
+        "using VAE scale and latent patch size, then recommend a resolution/frame limit for a configurable "
+        "token budget. Token limits are advisory; connect the recommended dimensions/frame count "
+        "to downstream nodes to enforce them."
     )
 
-    def plan(self, width, height, frames, workload, reserve_mb, safety_margin):
+    def plan(
+        self, width, height, frames, workload, reserve_mb, safety_margin,
+        max_visual_tokens=262144, vae_scale=8, latent_patch_size=1,
+        token_policy="Preserve resolution",
+    ):
         result = plan_vram_budget(
             width=width, height=height, frames=frames, workload=workload,
             reserve_mb=reserve_mb, safety_margin=safety_margin,
         )
-        return (
-            result["tile_size"], result["tile_overlap"], result["tile_batch"],
-            result["video_window_frames"], result["report"],
+        token_plan = plan_visual_token_budget(
+            width=width, height=height, frames=frames,
+            max_visual_tokens=max_visual_tokens, vae_scale=vae_scale,
+            latent_patch_size=latent_patch_size, policy=token_policy,
         )
 
+        # Feed the token cap into the downstream batch/window recommendations
+        # without altering or dropping the source image/video in this inspector node.
+        tile_batch = max(1, min(int(result["tile_batch"]), token_plan["recommended_frames"]))
+        video_window = max(
+            1, min(int(result["video_window_frames"]), token_plan["recommended_frames"])
+        )
+        memory_report = result["report"] + "\n" + token_plan["report"]
+        return (
+            result["tile_size"], result["tile_overlap"], tile_batch, video_window,
+            memory_report, token_plan["estimated_tokens"], token_plan["recommended_tokens"],
+            token_plan["recommended_width"], token_plan["recommended_height"],
+            token_plan["recommended_frames"], token_plan["report"],
+        )
 
 class FlashComfyModelRender:
     """Run real ComfyUI image-to-image inference with a connected diffusion model."""
