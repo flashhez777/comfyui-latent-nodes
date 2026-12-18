@@ -104,6 +104,138 @@ def hardware_info() -> dict[str, Any]:
     }
 
 
+def _fit_visual_token_grid(grid_width: int, grid_height: int, token_budget: int) -> tuple[int, int]:
+    """Fit a spatial token grid into a positive budget while retaining its aspect ratio."""
+    if token_budget < 1:
+        raise ValueError("A spatial token budget must allow at least one token.")
+    if grid_width * grid_height <= token_budget:
+        return grid_width, grid_height
+
+    aspect = grid_width / grid_height
+    fitted_width = max(1, min(grid_width, int(math.floor(math.sqrt(token_budget * aspect)))))
+    fitted_height = max(1, min(grid_height, token_budget // fitted_width))
+
+    # Integer rounding can leave one or more tokens over budget. Remove cells
+    # from the axis with the larger remaining scale ratio to minimize distortion.
+    while fitted_width * fitted_height > token_budget:
+        width_scale = fitted_width / grid_width
+        height_scale = fitted_height / grid_height
+        if fitted_width > 1 and (fitted_height == 1 or width_scale >= height_scale):
+            fitted_width -= 1
+        elif fitted_height > 1:
+            fitted_height -= 1
+        elif fitted_width > 1:
+            fitted_width -= 1
+        else:  # pragma: no cover - token_budget >= 1 guarantees this is unreachable
+            break
+    return fitted_width, fitted_height
+
+
+def plan_visual_token_budget(
+    *,
+    width: int,
+    height: int,
+    frames: int = 1,
+    max_visual_tokens: int = 262144,
+    vae_scale: int = 8,
+    latent_patch_size: int = 1,
+    policy: str = "Preserve resolution",
+) -> dict[str, Any]:
+    """Estimate latent visual tokens and recommend a resolution/frame cap.
+
+    Token estimate = ceil(width / (VAE scale * latent patch size)) *
+    ceil(height / (VAE scale * latent patch size)) * frames. This is a
+    model-agnostic latent-grid estimate, not a tokenizer query or an exact
+    transformer sequence length. Set max_visual_tokens=0 to disable the cap.
+    """
+    width, height, frames = int(width), int(height), int(frames)
+    max_visual_tokens = int(max_visual_tokens)
+    vae_scale, latent_patch_size = int(vae_scale), int(latent_patch_size)
+    if width < 1 or height < 1 or frames < 1:
+        raise ValueError("width, height and frames must be positive.")
+    if max_visual_tokens < 0:
+        raise ValueError("max_visual_tokens must be non-negative (0 disables limiting).")
+    if vae_scale < 1 or latent_patch_size < 1:
+        raise ValueError("vae_scale and latent_patch_size must be positive.")
+    if policy not in {"Preserve resolution", "Preserve frames"}:
+        raise ValueError("policy must be Preserve resolution or Preserve frames.")
+
+    token_unit = vae_scale * latent_patch_size
+    grid_width = (width + token_unit - 1) // token_unit
+    grid_height = (height + token_unit - 1) // token_unit
+    tokens_per_frame = grid_width * grid_height
+    estimated_tokens = tokens_per_frame * frames
+
+    recommended_grid_width = grid_width
+    recommended_grid_height = grid_height
+    recommended_frames = frames
+    limit_applied = False
+    action = "limiting disabled"
+
+    if max_visual_tokens > 0 and estimated_tokens > max_visual_tokens:
+        limit_applied = True
+        if policy == "Preserve resolution":
+            # Keep source spatial detail and reduce temporal length first.
+            if tokens_per_frame <= max_visual_tokens:
+                recommended_frames = max(1, min(frames, max_visual_tokens // tokens_per_frame))
+                action = "reduced frame count first; source resolution preserved"
+            else:
+                # A single frame is already over budget, so spatial reduction is unavoidable.
+                recommended_frames = 1
+                recommended_grid_width, recommended_grid_height = _fit_visual_token_grid(
+                    grid_width, grid_height, max_visual_tokens
+                )
+                action = "reduced spatial resolution; retained one frame"
+        else:
+            # Keep all requested frames where possible and share the budget across them.
+            if max_visual_tokens >= frames:
+                per_frame_budget = max(1, max_visual_tokens // frames)
+                recommended_frames = frames
+            else:
+                # It is mathematically impossible to retain every frame with at
+                # least one token each when the total budget is smaller than frames.
+                recommended_frames = max_visual_tokens
+                per_frame_budget = 1
+            recommended_grid_width, recommended_grid_height = _fit_visual_token_grid(
+                grid_width, grid_height, per_frame_budget
+            )
+            action = "preserved frame count and reduced spatial resolution"
+            if recommended_frames < frames:
+                action += "; reduced frame count because the budget was below the frame count"
+
+    recommended_width = min(width, recommended_grid_width * token_unit)
+    recommended_height = min(height, recommended_grid_height * token_unit)
+    recommended_tokens = (
+        recommended_grid_width * recommended_grid_height * recommended_frames
+    )
+    report = (
+        f"Visual tokens: requested={estimated_tokens:,}; "
+        f"limit={'disabled' if max_visual_tokens == 0 else f'{max_visual_tokens:,}'}; "
+        f"recommended={recommended_tokens:,}. "
+        f"Grid={grid_width}x{grid_height}x{frames} -> "
+        f"{recommended_grid_width}x{recommended_grid_height}x{recommended_frames}; "
+        f"token unit={token_unit}px (VAE scale={vae_scale}, latent patch={latent_patch_size}); "
+        f"policy={policy}; {action}. "
+        "Estimate only: the exact sequence length depends on the connected model architecture."
+    )
+    return {
+        "estimated_tokens": estimated_tokens,
+        "recommended_tokens": recommended_tokens,
+        "max_visual_tokens": max_visual_tokens,
+        "recommended_width": recommended_width,
+        "recommended_height": recommended_height,
+        "recommended_frames": recommended_frames,
+        "grid_width": grid_width,
+        "grid_height": grid_height,
+        "recommended_grid_width": recommended_grid_width,
+        "recommended_grid_height": recommended_grid_height,
+        "token_unit": token_unit,
+        "limit_applied": limit_applied,
+        "policy": policy,
+        "report": report,
+    }
+
+
 def sys_maxsize_bits() -> int:
     import sys
     return sys.maxsize.bit_length() + 1
