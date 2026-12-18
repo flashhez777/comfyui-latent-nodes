@@ -100,15 +100,14 @@ The automatic backend does not create a model for you. It requires a real connec
 
 **Flash Auto VRAM Manager** reports the active ComfyUI device, detected vendor, available/total memory (when queryable), estimated usable budget and conservative recommendations for tile size, overlap, batch size, video window and visual latent-token count.
 
-The model-inference node uses those recommendations to:
+The model-inference path uses the VRAM recommendations to:
 
 - reduce image micro-batch size before invoking KSampler;
 - use tiled VAE encode/decode when selected and supported by the connected VAE;
 - keep memory planning advisory and let ComfyUI manage model offload;
 - report the selected tile dimensions, overlap and detected device.
-- estimate visual latent tokens and recommend a width/height/frame cap using the configured budget.
 
-The planner subtracts a configurable safety margin and memory reserve. Its estimate cannot know every model's activation size, allocator fragmentation, custom nodes, adapters, ControlNet weights or runtime copies. It is not a hard VRAM reservation or a guarantee against out-of-memory errors. When the connected VAE does not provide tiled methods, the node falls back to its standard encode/decode methods and reports that fact.
+The manager separately computes the visual-token estimate and outputs recommended dimensions/frame count. The planner subtracts a configurable safety margin and memory reserve. Its estimate cannot know every model's activation size, allocator fragmentation, custom nodes, adapters, ControlNet weights or runtime copies. It is not a hard VRAM reservation or a guarantee against out-of-memory errors. When the connected VAE does not provide tiled methods, the node falls back to its standard encode/decode methods and reports that fact.
 
 ### Visual latent-token limiter
 
