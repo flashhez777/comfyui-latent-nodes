@@ -54,13 +54,9 @@ def _comfy_image_inference(
     batch, height, width, _ = image.shape
     # The planner subtracts a safety reserve and recommends a conservative
     # micro-batch. KSampler still performs ComfyUI's own model placement/offload.
-    model_reserve_mb = 2048
-    try:
-        model_size = model.model_size()
-        if isinstance(model_size, (int, float)) and model_size > 0:
-            model_reserve_mb += int(model_size / (1024 * 1024))
-    except Exception:
-        pass
+    # Active model allocations are already reflected in ComfyUI's free-memory
+    # query. Keep a fixed reserve rather than subtracting model weights twice.
+    model_reserve_mb = 1536
     plan = plan_vram_budget(
         width=width, height=height, frames=batch,
         reserve_mb=model_reserve_mb, safety_margin=0.2, workload="heavy",
