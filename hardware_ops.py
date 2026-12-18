@@ -23,8 +23,9 @@ def _memory_from_comfy() -> tuple[str, str, int | None, int | None, str]:
         else:
             free = int(free_result)
         if isinstance(total_result, (tuple, list)):
-            total_values = [int(x) for x in total_result if x is not None]
-            total = min(total_values) if total_values else None
+            # ComfyUI returns physical total memory first and allocator-reserved
+            # memory second; use the physical device total for the safety margin.
+            total = int(total_result[0]) if total_result and total_result[0] is not None else None
         else:
             total = int(total_result)
         return str(device), str(name), free, total, "ComfyUI model_management"
@@ -40,13 +41,26 @@ def _memory_from_torch() -> tuple[str, str, int | None, int | None, str]:
             return f"cuda:{index}", torch.cuda.get_device_name(index), int(free), int(total), "torch.cuda"
         except Exception:
             pass
-    if hasattr(torch, "xpu") and torch.xpu.is_available():
+    for backend_name in ("xpu", "musa", "mlu", "npu"):
+        backend = getattr(torch, backend_name, None)
         try:
-            index = torch.xpu.current_device()
-            free, total = torch.xpu.mem_get_info(index)
-            return f"xpu:{index}", torch.xpu.get_device_name(index), int(free), int(total), "torch.xpu"
+            if backend is not None and backend.is_available():
+                index = backend.current_device()
+                free, total = backend.mem_get_info(index)
+                name = backend.get_device_name(index)
+                return (
+                    f"{backend_name}:{index}", str(name), int(free), int(total),
+                    f"torch.{backend_name}",
+                )
         except Exception:
-            pass
+            continue
+    try:
+        if torch.backends.mps.is_available():
+            import psutil
+            mem = psutil.virtual_memory()
+            return "mps", "Apple Metal (MPS)", int(mem.available), int(mem.total), "psutil unified memory"
+    except Exception:
+        pass
     try:
         import psutil
         mem = psutil.virtual_memory()
