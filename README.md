@@ -61,4 +61,4 @@ The tests cover 2D and video latent shapes, metadata preservation, deterministic
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+GPL-3.0-only. See [LICENSE](LICENSE).
