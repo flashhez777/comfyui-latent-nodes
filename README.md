@@ -51,7 +51,7 @@ The experimental auto node selects its VapourSynth bridge only after its strict 
 | **Flash NVIDIA DLSS Neural Rendering** | Strict NVIDIA-only entry point for the user's local `nvngx_dlssnr.dll` wrapper. |
 | **Flash Video Diffusion Sampler** | Run a connected video-capable model on 5D latents in a full sequence or overlapping temporal windows. |
 | **Flash Temporal Video Reconstruction** | Reproject previous-frame history with backward motion, reject depth mismatches and reset at scene cuts. |
-| **RH DLSS5 Enhance / Flash DLSS5 Neural Rendering** | NGX Feature 18 image/video enhancement, optional 1.5x–3x upscale and automatic 1K/2K/4K/8K target buckets. Windows D3D12 and Linux/Wine backends. |
+| **RH DLSS5 Enhance / Flash DLSS5 Neural Rendering** | NGX Feature 18 image/video enhancement, optional 1.5x–3x upscale and automatic 1K/2K/4K/8K target buckets. IMAGE batches expose IMAGE and VIDEO results; in-memory VIDEO inputs expose both, while file-backed streaming preserves bounded RAM. Windows D3D12 and Linux/Wine backends. |
 | **RH DLSS5 Frame Interpolation / Flash DLSS5 Frame Interpolation** | NVIDIA DLSS frame generation (2x/3x/4x) with streamed video output and optional source-audio passthrough. |
 | **Flash GPU Optimization Advisor** | Report CUDA/ROCm/XPU/MPS/CPU runtime, precision hints, SDPA/optional package availability and conservative batch/window settings. |
 | **Flash Attention Diagnostics** | Inspect PyTorch SDPA and installed SageAttention, Triton, FlashAttention and xFormers packages without claiming they are active. |
@@ -96,7 +96,7 @@ Useful external reference for one experimental bridge implementation and its run
 
 ## RH DLSS5 NGX setup
 
-The RH DLSS5 integration is enabled by the node's own runtime discovery. The recommended runtime location is `<ComfyUI>/models/dlss5/`, outside the custom-node directory so custom-node updates do not overwrite user files. See [runtime/README.txt](runtime/README.txt) for the full file list and placement instructions.
+The RH DLSS5 integration is enabled by the node's own runtime discovery. The Enhance and Frame Interpolation nodes use standard ComfyUI `IMAGE`, `VIDEO`, `AUDIO`, `MASK` and `STRING` ports where applicable, so they can be used with core image/video loaders, audio inputs and saver nodes. The recommended runtime location is `<ComfyUI>/models/dlss5/`, outside the custom-node directory so custom-node updates do not overwrite user files. See [runtime/README.txt](runtime/README.txt) for the full file list and placement instructions.
 
 At minimum, the user supplies a compatible `nvngx_dlssnr.dll`; upscaling above 1x also requires the ordinary `nvngx_dlss.dll` carrier. On Linux/Wine, the NGX loader core `_nvngx.dll` and the correctly configured Wine/DXVK-NVAPI/vkd3d-proton environment are also required. Frame interpolation requires a separate `models/dlss5/dlssg/` runtime containing `dlssg-worker.exe`, NVIDIA's `nvngx.dll`, `_nvngx.dll` and `nvngx_dlssg.dll`. The worker executable is from an MIT-licensed lineage; the NVIDIA runtime files remain proprietary and user-supplied.
 
