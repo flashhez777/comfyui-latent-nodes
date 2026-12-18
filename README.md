@@ -92,6 +92,14 @@ Do not download a DLL from a file-sharing site, DLL archive, game-mod mirror or 
 
 Useful external reference for one experimental bridge implementation and its runtime provenance: [HECer/ComfyUI-DLSS5](https://github.com/HECer/ComfyUI-DLSS5). It is an independent project, not a dependency, endorsement or NVIDIA SDK. Review its current source, runtime requirements and licenses separately.
 
+## RH DLSS5 NGX setup
+
+The RH DLSS5 integration is enabled by the node's own runtime discovery. The recommended runtime location is `<ComfyUI>/models/dlss5/`, outside the custom-node directory so custom-node updates do not overwrite user files. See [runtime/README.txt](runtime/README.txt) for the full file list and placement instructions.
+
+At minimum, the user supplies a compatible `nvngx_dlssnr.dll`; upscaling above 1x also requires the ordinary `nvngx_dlss.dll` carrier. On Linux/Wine, the NGX loader core `_nvngx.dll` and the correctly configured Wine/DXVK-NVAPI/vkd3d-proton environment are also required. Frame interpolation requires a separate `models/dlss5/dlssg/` runtime containing `dlssg-worker.exe`, NVIDIA's `nvngx.dll`, `_nvngx.dll` and `nvngx_dlssg.dll`. The worker executable is from an MIT-licensed lineage; the NVIDIA runtime files remain proprietary and user-supplied.
+
+The upstream project reports a 310.8 universal runtime for RTX 20–50 and optional RTX 30/40 lineage DLLs. Its published matrix marks RTX 40 and RTX 50/RTX 6000D as tested, while RTX 30 is not yet tested. Stock SDK builds may only cover RTX 50. Runtime compatibility depends on the exact DLL build, driver and platform; do not infer support merely from the GPU family. The upstream Windows backend is an in-process D3D12/NGX bridge; the Linux path runs a host worker under Wine. AMD and Intel do not run NVIDIA NGX/DLSS frame generation.
+
 ## Portable ComfyUI model backend
 
 For GPUs that cannot use DLSS 5, use **Flash ComfyUI Model Neural Render** or **Flash Neural Render (Auto GPU Backend)**:
@@ -177,7 +185,7 @@ Use the same tile order and tile count returned by the splitter. Each processed 
 - Batch-one guide maps may broadcast to the primary batch.
 - Source pixels outside a composite edit mask remain protected.
 - The portable path follows the selected device exposed by ComfyUI model management and PyTorch. A backend or model must still support the selected device; not every GPU can run every model.
-- The NVIDIA bridge is Windows x64 and RTX 50 Series specific, and requires user-provided matching files.
+- The RH DLSS5 NGX bridge requires a compatible NVIDIA RTX runtime and user-supplied NVIDIA DLLs; Linux additionally requires the supported Wine/DXVK/vkd3d-proton stack. The separate experimental VapourSynth DLSS-NR node retains its stricter Windows x64 / RTX 50 gate.
 - This repository does not ship proprietary weights, runtimes or model checkpoints.
 - This repository does not activate NVIDIA Tensor Cores directly. PyTorch operations use the device and kernels selected by the installed runtime.
 
@@ -202,6 +210,18 @@ python -m pytest -q
 
 GitHub Actions runs the CPU test suite. Live GPU inference requires your actual ComfyUI model, VAE, accelerator drivers, and (for the optional NVIDIA path) a compatible locally configured DLSS-NR bridge.
 
+## Optimization research references
+
+This implementation was informed by a focused audit of public ComfyUI and kernel repositories. It does not claim to have exhaustively reviewed every GitHub repository.
+
+- [ComfyUI core attention](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy/ldm/modules/attention.py) — the model-scoped `optimized_attention_override` hook used by the patch node.
+- [SageAttention](https://github.com/thu-ml/SageAttention) — NVIDIA CUDA attention kernels; standard API supports FP16/BF16 and pads head dimensions to 64/128, rejecting dimensions above 128.
+- [Triton](https://github.com/triton-lang/triton) — JIT tensor kernel compiler with CUDA and AMD HIP backends; Flash Attention tutorial informed the online-softmax kernel structure.
+- [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF), [ComfyUI-TeaCache](https://github.com/welltop-cn/ComfyUI-TeaCache), [ComfyUI-KJNodes](https://github.com/kijai/ComfyUI-KJNodes), and [ComfyUI-MultiGPU](https://github.com/neuratech-ai/ComfyUI-MultiGPU) — reviewed as examples of quantized model loading, caching and performance workflow patterns. Their code is not copied into this repository.
+- [ComfyUI-RH-DLSS5](https://github.com/RH-RunningHub/ComfyUI-RH-DLSS5) — MIT-licensed DLSS5 NGX nodes, Python bridge, Windows/Linux backends and source/native build implementation integrated here.
+
+The Flash attention patch deliberately avoids global monkey-patching and keeps unsupported kernels on the original ComfyUI/PyTorch path. It does not automatically install optional packages, choose undocumented MSR/driver settings, or overwrite third-party package files.
+
 ## NVIDIA references
 
 - [NVIDIA DLSS 5 support and hardware FAQ](https://www.nvidia.com/en-us/geforce/forums/-/13/583738/dlss-5-faq-932026/)
@@ -209,6 +229,6 @@ GitHub Actions runs the CPU test suite. Live GPU inference requires your actual 
 - [NVIDIA developer overview: DLSS 5 and 3D-guided neural rendering](https://developer.nvidia.com/blog/whats-new-for-game-developers-dlss-5-with-3d-guided-neural-rendering-nvidia-ace-updates-and-new-rtx-kit-capabilities/)
 - [NVIDIA DLSS technology](https://www.nvidia.com/en-us/geforce/technologies/dlss/)
 
-## License
+## License and credits
 
-GPL-3.0-only. See [LICENSE](LICENSE).
+The Flash-authored package is GPL-3.0-only. The integrated RH DLSS5 files retain their upstream MIT license in [dlss5nr/LICENSE-MIT.txt](dlss5nr/LICENSE-MIT.txt) and their source SPDX notices. The NVIDIA NGX runtime DLLs are proprietary user-supplied files and are not included. Credit: RH-RunningHub and the ComfyUI-RH-DLSS5 contributors for the DLSS5 integration; the original SageAttention and Triton authors for their independently maintained kernels and compiler; ComfyUI contributors for the core attention extension point.
