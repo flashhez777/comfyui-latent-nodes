@@ -298,17 +298,23 @@ class FlashNeuralRenderAuto:
         effect_mask=None, model=None, vae=None, positive=None, negative=None,
         control_net=None, control_image=None,
     ):
+        dlss_inference_failure = None
         if backend != "ComfyUI model only":
             status = inspect_dlss_nr(runtime_config or None, probe=True)
             if status["ready"]:
-                result, report = run_dlss_nr(
-                    image, runtime_config=runtime_config or None, depth=depth,
-                    motion_vectors=motion_vectors, style=style,
-                    style_strength=style_strength, intensity=intensity,
-                    local_structure=local_structure, skin_structure=skin_structure,
-                    depth_inverted=depth_inverted, effect_mask=effect_mask,
-                )
-                return (result, report)
+                try:
+                    result, report = run_dlss_nr(
+                        image, runtime_config=runtime_config or None, depth=depth,
+                        motion_vectors=motion_vectors, style=style,
+                        style_strength=style_strength, intensity=intensity,
+                        local_structure=local_structure, skin_structure=skin_structure,
+                        depth_inverted=depth_inverted, effect_mask=effect_mask,
+                    )
+                    return (result, report)
+                except Exception as exc:
+                    if backend == "NVIDIA DLSS NR only":
+                        raise
+                    dlss_inference_failure = f"{type(exc).__name__}: {exc}"
             if backend == "NVIDIA DLSS NR only":
                 raise RuntimeError(status["report"])
         else:
@@ -348,6 +354,8 @@ class FlashNeuralRenderAuto:
             "Inference used the connected ComfyUI MODEL and VAE; model placement/offload remain native.\n"
             + memory_report
         )
+        if dlss_inference_failure is not None:
+            report += "\nDLSS-NR inference failed; used ComfyUI fallback instead:\n" + dlss_inference_failure
         if status is not None:
             report += "\nDLSS-NR status:\n" + status["report"]
         return (result, report)
