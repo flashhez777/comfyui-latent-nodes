@@ -42,7 +42,7 @@ class FlashGPUOptimizationAdvisor:
     FUNCTION = "inspect"
     CATEGORY = "Flash/Neural Rendering/Hardware"
     DESCRIPTION = (
-        "Inspect NVIDIA CUDA, AMD ROCm, Intel XPU, Apple MPS and other registered "
+        "Inspect NVIDIA CUDA, AMD ROCm, Apple MPS and other registered "
         "PyTorch backends. Recommend conservative precision, attention and batch settings "
         "without monkey-patching ComfyUI or forcing unsupported kernels."
     )
