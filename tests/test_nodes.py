@@ -2,7 +2,7 @@ from nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 
 
 def test_all_nodes_are_registered_with_display_names():
-    assert len(NODE_CLASS_MAPPINGS) == 27
+    assert len(NODE_CLASS_MAPPINGS) == 28
     assert set(NODE_CLASS_MAPPINGS) == set(NODE_DISPLAY_NAME_MAPPINGS)
 
 
@@ -56,3 +56,7 @@ def test_dlss5_nodes_are_registered_with_legacy_and_flash_ids():
     assert expected <= set(NODE_CLASS_MAPPINGS)
     assert NODE_CLASS_MAPPINGS["FlashDLSS5Enhance"] is NODE_CLASS_MAPPINGS["RH_DLSS5Enhance"]
     assert NODE_CLASS_MAPPINGS["FlashDLSS5FrameInterpolation"] is NODE_CLASS_MAPPINGS["RH_DLSS5FrameInterpolation"]
+
+
+def test_device_independent_video_interpolator_is_registered():
+    assert "FlashOpticalFlowFrameInterpolator" in NODE_CLASS_MAPPINGS
