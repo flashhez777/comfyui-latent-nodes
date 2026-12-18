@@ -603,10 +603,4 @@ def rescale_latent(
             result["noise_mask"], resized, fit_mode=fit_mode,
             interpolation=interpolation, padding_mode=padding_mode,
         )
-    result["flash_rescale"] = {
-        "target_width": latent_width * scale,
-        "target_height": latent_height * scale,
-        "vae_scale": scale,
-        "fit_mode": fit_mode,
-    }
     return result
