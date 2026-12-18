@@ -11,6 +11,7 @@ try:
         precision_recommendation,
         reclaim_runtime_memory,
     )
+    from .attention_patch import apply_attention_patch
 except ImportError:  # pragma: no cover
     from gpu_ops import (
         attention_capabilities,
@@ -19,6 +20,7 @@ except ImportError:  # pragma: no cover
         precision_recommendation,
         reclaim_runtime_memory,
     )
+    from attention_patch import apply_attention_patch
 
 
 class FlashGPUOptimizationAdvisor:
@@ -138,3 +140,49 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "FlashAttentionDiagnostics": "Flash Attention Diagnostics",
     "FlashMemoryReclaimer": "Flash Memory Reclaimer",
 }
+
+
+
+class FlashAttentionOptimizerPatch:
+    """Attach an opt-in SageAttention/Triton override to a cloned ModelPatcher."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {
+            "model": ("MODEL",),
+            "enable_patch": ("BOOLEAN", {"default": True}),
+            "enable_triton": ("BOOLEAN", {"default": False}),
+            "enable_sageattention": ("BOOLEAN", {"default": False}),
+            "enable_width_range": ("BOOLEAN", {"default": True}),
+            "minimum_head_width": ("INT", {"default": 64, "min": 8, "max": 256, "step": 8}),
+            "maximum_head_width": ("INT", {"default": 128, "min": 8, "max": 256, "step": 8}),
+        }}
+
+    RETURN_TYPES = ("MODEL", "STRING")
+    RETURN_NAMES = ("optimized_model", "attention_report")
+    FUNCTION = "patch"
+    CATEGORY = "Flash/Neural Rendering/Hardware"
+    DESCRIPTION = (
+        "Clone a ComfyUI MODEL and attach a per-model attention override. Boolean switches "
+        "control Triton and SageAttention; an optional inclusive head-width range limits the "
+        "fast-kernel dispatch. Unsupported kernels automatically fall back to original ComfyUI attention."
+    )
+
+    def patch(
+        self, model, enable_patch, enable_triton, enable_sageattention,
+        enable_width_range, minimum_head_width, maximum_head_width,
+    ):
+        result, report = apply_attention_patch(
+            model,
+            enable_patch=bool(enable_patch),
+            enable_triton=bool(enable_triton),
+            enable_sageattention=bool(enable_sageattention),
+            enable_width_range=bool(enable_width_range),
+            minimum_head_width=int(minimum_head_width),
+            maximum_head_width=int(maximum_head_width),
+        )
+        return result, report
+
+
+NODE_CLASS_MAPPINGS["FlashAttentionOptimizerPatch"] = FlashAttentionOptimizerPatch
+NODE_DISPLAY_NAME_MAPPINGS["FlashAttentionOptimizerPatch"] = "Flash Attention Optimizer Patch"
