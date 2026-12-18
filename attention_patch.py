@@ -152,13 +152,11 @@ if triton is not None:
         stride_ob, stride_oh, stride_om, stride_od,
         NQ: tl.constexpr, NK: tl.constexpr, D: tl.constexpr,
         SCALE: tl.constexpr, BLOCK_M: tl.constexpr, BLOCK_N: tl.constexpr,
-        BLOCK_D: tl.constexpr,
+        BLOCK_D: tl.constexpr, HEADS: tl.constexpr,
     ):
         pid_m = tl.program_id(0)
         pid_bh = tl.program_id(1)
-        batch_id = pid_bh // tl.num_programs(1) if False else 0
-        # The second grid dimension is flattened [batch, head]; HEADS is
-        # supplied as a constexpr below, so avoid host-side launch loops.
+        # Flattened [batch, head] grid; HEADS is a compile-time constant. 
         batch_id = pid_bh // HEADS
         head_id = pid_bh - batch_id * HEADS
 
@@ -340,7 +338,8 @@ def build_attention_override(
                 out = triton_runtime_attention(qh, kh, vh, scale=kwargs.get("scale"))
                 if skip_output_reshape:
                     return out
-                return out.transpose(1, 2).reshape(q.shape[0], q.shape[1], int(heads) * head_dim)
+                sequence_length = q.shape[2] if skip_reshape else q.shape[1]
+                return out.transpose(1, 2).reshape(q.shape[0], sequence_length, int(heads) * head_dim)
         except Exception:
             # Kernel installation, compilation, mask, layout and compiler errors
             # never abort a ComfyUI render; fall through to its original kernel.
