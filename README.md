@@ -23,7 +23,8 @@ The experimental auto node selects its VapourSynth bridge only after its strict 
 | Node | Purpose |
 | --- | --- |
 | **Flash Latent Scale** | Adjust latent amplitude while preserving metadata. |
-| **Flash Latent Resize** | Resize 4D image or 5D video latents and attached noise masks. |
+| **Flash Latent Resize** | Resize 4D image or 5D video latents by scale factors and keep attached noise masks aligned. |
+| **Flash Latent Rescale (Target Resolution)** | Rescale image/video latents to target pixel dimensions using VAE-aware alignment, stretch/contain/cover, padding/cropping and noise-mask alignment. |
 | **Flash Latent Blend** | Blend two latents after compatible shape and batch alignment. |
 | **Flash Latent Masked Blend** | Blend latents with an image or video mask. |
 | **Flash Latent Noise** | Add seeded Gaussian or uniform noise without changing global RNG state. |
@@ -56,7 +57,8 @@ The experimental auto node selects its VapourSynth bridge only after its strict 
 | **Flash Attention Diagnostics** | Inspect PyTorch SDPA and installed SageAttention, Triton, FlashAttention and xFormers packages without claiming they are active. |
 | **Flash Attention Optimizer Patch** | Clone a ComfyUI MODEL and attach a per-model Boolean-controlled SageAttention/Triton attention override with a configurable head-width range and PyTorch fallback. |
 | **Flash Memory Reclaimer** | Collect unused Python objects and optionally clear the active PyTorch allocator cache. |
-| **Flash Optical Flow Frame Interpolator** | Device-independent CPU OpenCV DIS/Farneback motion interpolation, with safe linear blending when flow is unavailable or a scene cut occurs. |
+| **Flash Universal Connector (Any Type)** | Forward arbitrary ComfyUI socket payloads unchanged through a wildcard socket; it does not convert data types. |
+| **Flash Optical Flow Frame Interpolator** | Device-independent CPU OpenCV DIS/Farneback motion interpolation, with native-precision linear blending when flow is unavailable or a scene cut occurs. |
 
 ### Tiled image processing
 
@@ -65,7 +67,7 @@ The experimental auto node selects its VapourSynth bridge only after its strict 
 | **Flash Render Tile Split** | Divide images into overlapping, edge-padded tiles that can be sent through an image model in smaller batches. |
 | **Flash Render Tile Merge** | Feather and merge processed tiles; supports uniform-resolution upscaling. |
 
-There are 29 registered node IDs, including compatibility aliases for the RH DLSS5 nodes. The original latent, neural-render and token-limiter nodes remain available.
+There are 31 registered node IDs, including compatibility aliases for the RH DLSS5 nodes. The original latent, neural-render and token-limiter nodes remain available.
 
 ## Real NVIDIA DLSS-NR setup
 
@@ -197,7 +199,7 @@ Clone into `ComfyUI/custom_nodes`:
 git clone https://github.com/flashhez777/comfyui-latent-nodes.git
 ~~~
 
-Restart ComfyUI and search for `Flash Latent`, `Flash Neural Render`, `Flash DLSS-NR`, `Flash Auto VRAM` or `Flash Video`.
+Restart ComfyUI and search for `Flash Latent`, `Flash Neural Render`, `Flash DLSS5`, `Flash Attention`, `Flash Auto VRAM`, `Flash Universal Connector` or `Flash Video`. The repository does not include sample workflow JSON files.
 
 ## Development and tests
 
