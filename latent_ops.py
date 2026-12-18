@@ -391,3 +391,222 @@ def latent_statistics(latent: Mapping[str, Any]) -> tuple[float, float, float, f
         float(samples.std(unbiased=False).item()),
         float(samples.square().mean().sqrt().item()),
     )
+
+
+def resolve_vae_spatial_scale(vae: Any = None, fallback: int = 8) -> int:
+    """Resolve an optional ComfyUI VAE spatial downscale ratio."""
+    fallback = int(fallback)
+    if fallback < 1:
+        raise ValueError("vae_scale must be positive.")
+    if vae is None:
+        return fallback
+    ratio = getattr(vae, "downscale_ratio", None)
+    if ratio is None:
+        return fallback
+    if isinstance(ratio, (tuple, list)):
+        if not ratio:
+            return fallback
+        # ComfyUI video VAEs may use (temporal, height, width). The spatial
+        # axes are the final two entries and must agree for square pixels.
+        spatial = ratio[-2:] if len(ratio) >= 2 else ratio
+        try:
+            values = [int(round(float(value))) for value in spatial]
+        except (TypeError, ValueError, OverflowError):
+            return fallback
+        if not values or min(values) < 1 or len(set(values)) != 1:
+            return fallback
+        return values[0]
+    try:
+        resolved = int(round(float(ratio)))
+    except (TypeError, ValueError, OverflowError):
+        return fallback
+    return resolved if resolved >= 1 else fallback
+
+
+def _fit_rescale_canvas(
+    tensor: torch.Tensor,
+    target_height: int,
+    target_width: int,
+    *,
+    fit_mode: str,
+    interpolation: str,
+    padding_mode: str,
+) -> torch.Tensor:
+    """Rescale a 4D [B,C,H,W] tensor into a target canvas."""
+    source_height, source_width = int(tensor.shape[-2]), int(tensor.shape[-1])
+    target_height, target_width = int(target_height), int(target_width)
+    if fit_mode == "stretch":
+        return _interpolate(tensor, (target_height, target_width), mode=interpolation)
+
+    width_ratio = target_width / source_width
+    height_ratio = target_height / source_height
+    scale = min(width_ratio, height_ratio) if fit_mode == "contain" else max(width_ratio, height_ratio)
+    resized_width = max(1, int(round(source_width * scale)))
+    resized_height = max(1, int(round(source_height * scale)))
+    resized = _interpolate(tensor, (resized_height, resized_width), mode=interpolation)
+
+    if fit_mode == "contain":
+        pad_width = target_width - resized_width
+        pad_height = target_height - resized_height
+        left = pad_width // 2
+        right = pad_width - left
+        top = pad_height // 2
+        bottom = pad_height - top
+        if not any((left, right, top, bottom)):
+            return resized
+        if padding_mode == "zeros":
+            return F.pad(resized, (left, right, top, bottom), mode="constant", value=0.0)
+        if padding_mode == "reflect" and (
+            left < resized_width and right < resized_width
+            and top < resized_height and bottom < resized_height
+            and resized_width > 1 and resized_height > 1
+        ):
+            return F.pad(resized, (left, right, top, bottom), mode="reflect")
+        # Replicate is defined even for very small latent canvases, unlike reflect.
+        return F.pad(resized, (left, right, top, bottom), mode="replicate")
+
+    # cover: scale until the requested canvas is fully covered, then center crop.
+    crop_top = max(0, (resized_height - target_height) // 2)
+    crop_left = max(0, (resized_width - target_width) // 2)
+    return resized[..., crop_top:crop_top + target_height, crop_left:crop_left + target_width]
+
+
+def _prepare_rescale_noise_mask(
+    mask: Any,
+    target_samples: torch.Tensor,
+    *,
+    fit_mode: str,
+    interpolation: str,
+    padding_mode: str,
+) -> Any:
+    """Apply the exact spatial rescale policy to common ComfyUI noise-mask layouts."""
+    if not isinstance(mask, torch.Tensor):
+        return mask
+    original_ndim = mask.ndim
+    target_batch = int(target_samples.shape[0])
+    target_height, target_width = map(int, target_samples.shape[-2:])
+    device = target_samples.device
+
+    mask = mask.to(device=device)
+    if target_samples.ndim == 4:
+        if original_ndim == 2:
+            work = mask[None, None]
+        elif original_ndim == 3:
+            work = mask[:, None]
+        elif original_ndim == 4:
+            work = mask
+        else:
+            raise ValueError("An image latent noise_mask must have 2, 3 or 4 dimensions.")
+        if work.shape[1] != 1:
+            raise ValueError("A latent noise_mask must have one channel.")
+        work = _fit_batch(work, target_batch, name="noise_mask")
+        work = _fit_rescale_canvas(
+            work.float(), target_height, target_width, fit_mode=fit_mode,
+            interpolation=interpolation, padding_mode=padding_mode,
+        ).to(dtype=mask.dtype)
+        if original_ndim == 2:
+            return work[0, 0]
+        if original_ndim == 3:
+            return work[:, 0]
+        return work
+
+    target_frames = int(target_samples.shape[2])
+    if original_ndim == 2:
+        work = mask[None, None, None]
+    elif original_ndim == 3:
+        work = mask[:, None, None]
+    elif original_ndim == 4:
+        # ComfyUI's conventional [B,1,H,W] mask broadcasts across video frames.
+        work = mask[:, :, None]
+    elif original_ndim == 5:
+        work = mask
+    else:
+        raise ValueError("A video latent noise_mask must have 2 to 5 dimensions.")
+    if work.shape[1] != 1:
+        raise ValueError("A latent noise_mask must have one channel.")
+    work = _fit_batch(work, target_batch, name="noise_mask")
+    if work.shape[2] not in (1, target_frames):
+        work = _interpolate(
+            work.float(), (target_frames, work.shape[-2], work.shape[-1]), mode="trilinear"
+        )
+    if work.shape[2] == 1 and target_frames > 1:
+        work = work.expand(-1, -1, target_frames, -1, -1)
+    b, c, t, h, w = work.shape
+    flat = work.permute(0, 2, 1, 3, 4).reshape(b * t, c, h, w).float()
+    flat = _fit_rescale_canvas(
+        flat, target_height, target_width, fit_mode=fit_mode,
+        interpolation=interpolation, padding_mode=padding_mode,
+    )
+    work = flat.reshape(b, t, c, target_height, target_width).permute(0, 2, 1, 3, 4)
+    work = work.to(dtype=mask.dtype)
+    if original_ndim == 2:
+        return work[0, 0, 0]
+    if original_ndim == 3:
+        return work[:, 0, 0]
+    if original_ndim == 4:
+        return work[:, :, 0]
+    return work
+
+
+def rescale_latent(
+    latent: Mapping[str, Any],
+    *,
+    target_width: int,
+    target_height: int,
+    vae_scale: int = 8,
+    vae: Any = None,
+    fit_mode: str = "contain",
+    interpolation: str = "bicubic",
+    padding_mode: str = "replicate",
+) -> dict[str, Any]:
+    """Rescale image/video latents to a target pixel canvas with VAE alignment.
+
+    target_width/target_height are pixel dimensions. They are converted to
+    latent dimensions using the connected VAE's downscale_ratio when available,
+    otherwise the explicit vae_scale. The 5D video temporal axis is preserved.
+    """
+    samples = _samples(latent)
+    target_width, target_height = int(target_width), int(target_height)
+    if target_width < 1 or target_height < 1:
+        raise ValueError("target_width and target_height must be positive.")
+    scale = resolve_vae_spatial_scale(vae, vae_scale)
+    latent_width = max(1, int(round(target_width / scale)))
+    latent_height = max(1, int(round(target_height / scale)))
+    if fit_mode not in {"stretch", "contain", "cover"}:
+        raise ValueError("fit_mode must be stretch, contain or cover.")
+    if interpolation not in {"nearest", "nearest-exact", "bilinear", "bicubic", "area"}:
+        raise ValueError("Unsupported interpolation mode.")
+    if padding_mode not in {"zeros", "replicate", "reflect"}:
+        raise ValueError("padding_mode must be zeros, replicate or reflect.")
+
+    if samples.ndim == 4:
+        resized = _fit_rescale_canvas(
+            samples, latent_height, latent_width, fit_mode=fit_mode,
+            interpolation=interpolation, padding_mode=padding_mode,
+        )
+    else:
+        batch, channels, frames, source_height, source_width = samples.shape
+        flattened = samples.permute(0, 2, 1, 3, 4).reshape(
+            batch * frames, channels, source_height, source_width
+        )
+        flattened = _fit_rescale_canvas(
+            flattened, latent_height, latent_width, fit_mode=fit_mode,
+            interpolation=interpolation, padding_mode=padding_mode,
+        )
+        resized = flattened.reshape(
+            batch, frames, channels, latent_height, latent_width
+        ).permute(0, 2, 1, 3, 4).contiguous()
+
+    result = _copy_with_samples(latent, resized)
+    if "noise_mask" in result:
+        result["noise_mask"] = _prepare_rescale_noise_mask(
+            result["noise_mask"], resized, fit_mode=fit_mode,
+            interpolation=interpolation, padding_mode=padding_mode,
+        )
+    result["flash_rescale"] = {
+        "target_width": latent_width * scale,
+        "target_height": latent_height * scale,
+        "vae_scale": scale,
+        "fit_mode": fit_mode,
+    }
+    return result
