@@ -1,7 +1,6 @@
 """ComfyUI nodes for safe, cross-vendor GPU optimization advice and cleanup."""
 from __future__ import annotations
 
-import json
 
 try:
     from .gpu_ops import (
