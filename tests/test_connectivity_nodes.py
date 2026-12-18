@@ -17,3 +17,8 @@ def test_universal_connector_uses_comfy_wildcard_socket():
     node = NODE_CLASS_MAPPINGS["FlashUniversalConnector"]
     assert node.INPUT_TYPES()["required"]["value"][0] == "*"
     assert node.RETURN_TYPES == ("*",)
+
+
+def test_latent_rescale_node_exposes_vae_aligned_report():
+    node = NODE_CLASS_MAPPINGS["FlashLatentRescale"]
+    assert node.RETURN_NAMES == ("samples", "actual_width", "actual_height", "rescale_report")
