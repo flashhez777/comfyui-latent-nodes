@@ -41,8 +41,6 @@ def _optional_package_status() -> dict[str, bool]:
 def _bf16_support(backend: str) -> bool:
     if backend == "cuda":
         return _safe_bool(getattr(torch.cuda, "is_bf16_supported", None))
-    if backend == "xpu":
-        return _safe_bool(getattr(getattr(torch, "xpu", None), "is_bf16_supported", None))
     if backend == "musa":
         return _safe_bool(getattr(getattr(torch, "musa", None), "is_bf16_supported", None))
     if backend == "mlu":
@@ -58,7 +56,7 @@ def device_snapshot() -> dict[str, Any]:
     """Combine ComfyUI's selected device with safe PyTorch runtime diagnostics."""
     info = dict(hardware_info())
     backend = str(info.get("backend", "unknown")).lower()
-    runtime = "CPU"
+    runtime = "CPU" if backend == "cpu" else "Other / not identified"
     runtime_version = None
     device_count = 0
     compute_capability = None
@@ -76,8 +74,8 @@ def device_snapshot() -> dict[str, Any]:
             compute_capability = (int(major), int(minor))
         except Exception:
             pass
-    elif backend in {"xpu", "musa", "mlu", "npu"}:
-        runtime = {"xpu": "Intel XPU", "musa": "MUSA", "mlu": "MLU", "npu": "Ascend NPU"}[backend]
+    elif backend in {"musa", "mlu", "npu"}:
+        runtime = {"musa": "MUSA", "mlu": "MLU", "npu": "Ascend NPU"}[backend]
         api = getattr(torch, backend, None)
         try:
             device_count = int(api.device_count()) if api and hasattr(api, "device_count") else 1
@@ -112,7 +110,7 @@ def precision_recommendation(info: dict[str, Any] | None = None) -> dict[str, An
     capability = info.get("compute_capability")
     if backend == "cpu":
         dtype = "bfloat16" if bf16 else "float32"
-    elif backend in {"cuda", "xpu", "musa", "mlu", "npu"}:
+    elif backend in {"cuda", "musa", "mlu", "npu"}:
         dtype = "bfloat16" if bf16 else "float16"
     elif backend == "mps":
         dtype = "float16"
@@ -133,7 +131,7 @@ def precision_recommendation(info: dict[str, Any] | None = None) -> dict[str, An
         "Runtime reports native bfloat16 support."
         if bf16 else
         "Use float16 on the accelerator; keep float32 for CPU/unknown backends."
-        if backend == "cpu" or backend not in {"cuda", "xpu", "musa", "mlu", "npu", "mps"} else
+        if backend == "cpu" or backend not in {"cuda", "musa", "mlu", "npu", "mps"} else
         "Bfloat16 capability was not confirmed; use float16 as the accelerator hint."
     )
     if backend == "mps":
@@ -245,7 +243,7 @@ def reclaim_runtime_memory(*, clear_backend_cache: bool = False) -> dict[str, An
     cleared = False
     action = "not requested"
     if clear_backend_cache:
-        api = getattr(torch, backend, None) if backend not in {"cuda", "cpu", "mps"} else None
+        api = getattr(torch, backend, None) if backend in {"musa", "mlu", "npu"} else None
         if backend == "cuda":
             api = getattr(torch, "cuda", None)
         elif backend == "mps":
