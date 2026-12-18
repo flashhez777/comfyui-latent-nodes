@@ -37,15 +37,12 @@ def test_precision_advice_keeps_cpu_safe_and_does_not_force_half_precision():
     assert result["tf32_recommended"] is False
 
 
-def test_precision_advice_uses_bf16_only_when_intel_xpu_reports_support():
-    yes = gpu_ops.precision_recommendation({
-        "backend": "xpu", "vendor": "Intel", "bf16_supported": True,
+def test_precision_advice_keeps_unrecognized_accelerators_on_safe_float32():
+    result = gpu_ops.precision_recommendation({
+        "backend": "unknown", "vendor": "Other", "bf16_supported": False,
     })
-    no = gpu_ops.precision_recommendation({
-        "backend": "xpu", "vendor": "Intel", "bf16_supported": False,
-    })
-    assert yes["dtype"] == "bfloat16"
-    assert no["dtype"] == "float16"
+    assert result["dtype"] == "float32"
+    assert result["tf32_recommended"] is False
 
 
 def test_attention_report_never_claims_external_packages_are_active_by_name_alone(monkeypatch):
