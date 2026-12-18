@@ -150,7 +150,7 @@ if triton is not None:
         stride_vb, stride_vh, stride_vn, stride_vd,
         stride_ob, stride_oh, stride_om, stride_od,
         NQ: tl.constexpr, NK: tl.constexpr, D: tl.constexpr,
-        SCALE: tl.constexpr, BLOCK_M: tl.constexpr, BLOCK_N: tl.constexpr,
+        SCALE_LOG2: tl.constexpr, BLOCK_M: tl.constexpr, BLOCK_N: tl.constexpr,
         BLOCK_D: tl.constexpr, HEADS: tl.constexpr,
     ):
         pid_m = tl.program_id(0)
@@ -173,11 +173,11 @@ if triton is not None:
             v_ptrs = V + batch_id * stride_vb + head_id * stride_vh + n[:, None] * stride_vn + cols[None, :] * stride_vd
             k = tl.load(k_ptrs, mask=(n[None, :] < NK) & (cols[:, None] < D), other=0.0)
             v = tl.load(v_ptrs, mask=(n[:, None] < NK) & (cols[None, :] < D), other=0.0)
-            scores = tl.dot(q, k) * SCALE
+            scores = tl.dot(q, k) * SCALE_LOG2
             scores = tl.where(n[None, :] < NK, scores, float("-inf"))
             m_ij = tl.maximum(m_i, tl.max(scores, axis=1))
-            p = tl.exp(scores - m_ij[:, None])
-            alpha = tl.exp(m_i - m_ij)
+            p = tl.exp2(scores - m_ij[:, None])
+            alpha = tl.exp2(m_i - m_ij)
             l_i = l_i * alpha + tl.sum(p, axis=1)
             acc = acc * alpha[:, None] + tl.dot(p.to(v.dtype), v)
             m_i = m_ij
@@ -219,16 +219,22 @@ def triton_runtime_attention(
         return torch.empty_like(q)
     q, k, v = (tensor.contiguous() for tensor in (q, k, v))
     out = torch.empty_like(q)
-    block_m, block_n = 32, 64
+    # Conservative shape-aware launch policy: larger query tiles amortize
+    # program overhead, while wide head dimensions use more warps to limit
+    # register pressure. Keep K/V tiles bounded for lower-VRAM GPUs.
+    block_m = 64 if nq >= 128 and head_dim <= 128 else 32
+    block_n = 64 if nk >= 128 and head_dim <= 128 else 32
     block_d = triton.next_power_of_2(head_dim)
     scale_value = float(scale) if scale is not None else head_dim ** -0.5
+    scale_log2 = scale_value * 1.4426950408889634
+    num_warps = 8 if head_dim > 128 else 4
     _flash_attention_kernel[(triton.cdiv(nq, block_m), batch * heads)](
         q, k, v, out,
         *q.stride(), *k.stride(), *v.stride(), *out.stride(),
-        nq, nk, head_dim, scale_value, block_m, block_n, block_d,
+        nq, nk, head_dim, scale_log2, block_m, block_n, block_d,
         HEADS=heads,
-        num_warps=4,
-        num_stages=2,
+        num_warps=num_warps,
+        num_stages=3,
     )
     return out
 
@@ -305,6 +311,15 @@ def build_attention_override(
 
         try:
             head_dim = _head_dim(q, int(heads), bool(skip_reshape))
+            safe_for_custom_kernel = (
+                mask is None
+                and kwargs.get("low_precision_attention", True) is not False
+                and not bool(kwargs.get("is_causal", False))
+                and float(kwargs.get("dropout_p", 0.0) or 0.0) == 0.0
+                and bool(q.is_cuda)
+            )
+            if not safe_for_custom_kernel:
+                return fallback()
             choice = select_attention_backend(
                 info, head_dim=head_dim, dtype=q.dtype, mask_present=mask is not None,
                 enable_sageattention=enable_sageattention, enable_triton=enable_triton,
@@ -312,17 +327,27 @@ def build_attention_override(
                 minimum_head_width=minimum, maximum_head_width=maximum,
             )
             if choice["backend"] == "sageattention":
-                comfy_attention = importlib.import_module("comfy.ldm.modules.attention")
-                sage = getattr(comfy_attention, "attention_sage", None)
-                if callable(sage) and getattr(comfy_attention, "SAGE_ATTENTION_IS_AVAILABLE", False):
-                    return sage(
-                        q, k, v, heads, mask=mask, attn_precision=attn_precision,
-                        skip_reshape=skip_reshape, skip_output_reshape=skip_output_reshape,
-                        **kwargs
-                    )
-                return fallback()
+                try:
+                    comfy_attention = importlib.import_module("comfy.ldm.modules.attention")
+                    sage = getattr(comfy_attention, "attention_sage", None)
+                    if callable(sage) and getattr(comfy_attention, "SAGE_ATTENTION_IS_AVAILABLE", False):
+                        return sage(
+                            q, k, v, heads, mask=mask, attn_precision=attn_precision,
+                            skip_reshape=skip_reshape, skip_output_reshape=skip_output_reshape,
+                            **kwargs
+                        )
+                except Exception:
+                    # If SageAttention is absent or incompatible, allow the
+                    # independently enabled Triton path to attempt this call.
+                    pass
+                if not enable_triton:
+                    return fallback()
+                if not triton_runtime_available():
+                    return fallback()
 
-            if choice["backend"] == "triton":
+            if choice["backend"] == "triton" or (
+                choice["backend"] == "sageattention" and enable_triton
+            ):
                 if kwargs.get("enable_gqa", False) and (
                     k.shape[1] != q.shape[1] if skip_reshape else
                     k.shape[-1] != q.shape[-1]
