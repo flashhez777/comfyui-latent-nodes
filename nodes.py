@@ -261,3 +261,19 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "FlashLatentSharpen": "Flash Latent Sharpen",
     "FlashLatentStatistics": "Flash Latent Statistics",
 }
+
+
+# Keep the original latent nodes and expose the model-agnostic neural-rendering suite.
+try:
+    from .neural_render_nodes import (
+        NODE_CLASS_MAPPINGS as NEURAL_RENDER_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as NEURAL_RENDER_DISPLAY_NAME_MAPPINGS,
+    )
+except ImportError:  # pragma: no cover - direct local test import
+    from neural_render_nodes import (
+        NODE_CLASS_MAPPINGS as NEURAL_RENDER_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as NEURAL_RENDER_DISPLAY_NAME_MAPPINGS,
+    )
+
+NODE_CLASS_MAPPINGS.update(NEURAL_RENDER_NODE_CLASS_MAPPINGS)
+NODE_DISPLAY_NAME_MAPPINGS.update(NEURAL_RENDER_DISPLAY_NAME_MAPPINGS)
