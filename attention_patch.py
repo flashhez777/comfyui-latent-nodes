@@ -101,7 +101,7 @@ def select_attention_backend(
             and backend == "cuda"
             and (runtime in {"cuda", "rocm"})
             and (runtime == "rocm" or major >= 7)
-            and int(head_dim) <= 256
+            and 16 <= int(head_dim) <= 256
             and triton_runtime_available()
         ):
             selected = "triton"
@@ -213,8 +213,8 @@ def triton_runtime_attention(
         raise ValueError("Q/K/V tensors must be on the same device.")
     batch, heads, nq, head_dim = q.shape
     nk = k.shape[2]
-    if head_dim > 256 or head_dim < 8:
-        raise ValueError("Triton attention supports head widths from 8 through 256.")
+    if head_dim > 256 or head_dim < 16:
+        raise ValueError("Triton attention supports head widths from 16 through 256.")
     if nq < 1 or nk < 1:
         return torch.empty_like(q)
     q, k, v = (tensor.contiguous() for tensor in (q, k, v))
@@ -314,6 +314,7 @@ def build_attention_override(
             safe_for_custom_kernel = (
                 mask is None
                 and kwargs.get("low_precision_attention", True) is not False
+                and attn_precision is None
                 and not bool(kwargs.get("is_causal", False))
                 and float(kwargs.get("dropout_p", 0.0) or 0.0) == 0.0
                 and bool(q.is_cuda)
