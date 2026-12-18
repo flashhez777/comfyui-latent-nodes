@@ -22,6 +22,17 @@ def _sampler_options():
         return ["euler"], ["normal"]
 
 
+def _unwrap_ksampler_result(value):
+    """Normalize ComfyUI's tuple-wrapped common_ksampler return."""
+    if isinstance(value, (tuple, list)):
+        if not value:
+            raise RuntimeError("ComfyUI KSampler returned an empty result.")
+        value = value[0]
+    if not isinstance(value, dict) or not isinstance(value.get("samples"), torch.Tensor):
+        raise RuntimeError("ComfyUI KSampler returned an invalid LATENT.")
+    return value
+
+
 def _comfy_image_inference(
     image, model, vae, positive, negative, *, seed, steps, cfg,
     sampler_name, scheduler, denoise, control_net=None, control_image=None,
@@ -57,6 +68,11 @@ def _comfy_image_inference(
     batch_limit = max(1, min(batch, int(plan["tile_batch"])))
     tile_size = max(256, (int(plan["tile_size"]) // 64) * 64)
     tile_overlap = min(64, tile_size // 4)
+    try:
+        encode_compression = int(vae.spacial_compression_encode())
+        decode_compression = int(vae.spacial_compression_decode())
+    except Exception:
+        encode_compression = decode_compression = 8
     has_tiled_vae = callable(getattr(vae, "encode_tiled", None)) and callable(
         getattr(vae, "decode_tiled", None)
     )
@@ -100,15 +116,16 @@ def _comfy_image_inference(
                 positive_part, negative_part, control_net, control_part,
                 float(control_strength), float(control_start), float(control_end),
             )
-        sampled = comfy_nodes.common_ksampler(
+        sampled = _unwrap_ksampler_result(comfy_nodes.common_ksampler(
             model, int(seed + batch_start), int(steps), float(cfg), sampler_name, scheduler,
             positive_part, negative_part, latent, denoise=float(denoise),
-        )
-        if not isinstance(sampled, dict) or not isinstance(sampled.get("samples"), torch.Tensor):
-            raise RuntimeError("ComfyUI common_ksampler returned an invalid LATENT.")
+        ))
         if use_tiled_vae:
             decoded = vae.decode_tiled(
-                sampled["samples"], tile_x=tile_size, tile_y=tile_size, overlap=tile_overlap
+                sampled["samples"],
+                tile_x=max(1, tile_size // max(1, decode_compression)),
+                tile_y=max(1, tile_size // max(1, decode_compression)),
+                overlap=max(0, tile_overlap // max(1, decode_compression)),
             )
         else:
             decoded = vae.decode(sampled["samples"])
@@ -222,7 +239,8 @@ class FlashComfyModelRender:
             f"Device: {info['name']} ({info['device']}); vendor={info['vendor']}\n"
             f"Sampler: {sampler_name}/{scheduler}; steps={steps}; CFG={cfg}; denoise={denoise}\n"
             f"ControlNet: {'enabled' if control_net is not None else 'not connected'}\n"
-            "Model placement, precision and offload remain controlled by ComfyUI."
+            "Model placement, precision and offload remain controlled by ComfyUI.\n"
+            + memory_report
         )
         return (result, report)
 
@@ -299,10 +317,11 @@ class FlashNeuralRenderAuto:
 
         if control_image is None:
             control_image = depth
-        result = _comfy_image_inference(
+        result, memory_report = _comfy_image_inference(
             image, model, vae, positive, negative, seed=seed, steps=steps,
             cfg=cfg, sampler_name=sampler_name, scheduler=scheduler,
             denoise=denoise, control_net=control_net, control_image=control_image,
+            vae_tiling=vae_tiling,
         )
         if effect_mask is not None:
             mask = effect_mask.to(device=result.device, dtype=result.dtype)
@@ -327,8 +346,7 @@ class FlashNeuralRenderAuto:
             "Backend: ComfyUI diffusion-model fallback\n"
             f"Device: {info['name']} ({info['device']}); vendor={info['vendor']}\n"
             "Reason: NVIDIA DLSS-NR was not selected or its local runtime/hardware preflight did not pass.\n"
-            "Inference used the connected ComfyUI MODEL and VAE; model placement/offload remain native.
-"
+            "Inference used the connected ComfyUI MODEL and VAE; model placement/offload remain native.\n"
             + memory_report
         )
         if status is not None:
@@ -503,10 +521,10 @@ class FlashVideoDiffusionSampler:
             window = min(frames, int(window_frames))
         overlap = min(int(overlap_frames), max(0, (window - 1) // 2))
         if window >= frames:
-            out = comfy_nodes.common_ksampler(
+            out = _unwrap_ksampler_result(comfy_nodes.common_ksampler(
                 model, int(seed), int(steps), float(cfg), sampler_name, scheduler,
                 positive, negative, latent_image, denoise=float(denoise),
-            )
+            ))
             return (out, f"Video sampler: full sequence; {frames} frames; native ComfyUI model offload.")
         stride = max(1, window - overlap)
         starts = list(range(0, max(1, frames - window + 1), stride))
@@ -523,10 +541,10 @@ class FlashVideoDiffusionSampler:
             noise_mask = latent_image.get("noise_mask")
             if isinstance(noise_mask, torch.Tensor) and noise_mask.ndim == 5 and noise_mask.shape[2] > 1:
                 local["noise_mask"] = noise_mask[:, :, start:stop]
-            result = comfy_nodes.common_ksampler(
+            result = _unwrap_ksampler_result(comfy_nodes.common_ksampler(
                 model, int(seed + index), int(steps), float(cfg), sampler_name, scheduler,
                 positive, negative, local, denoise=float(denoise),
-            )
+            ))
             chunk = result["samples"].float()
             if chunk.shape != local["samples"].shape:
                 raise RuntimeError(
