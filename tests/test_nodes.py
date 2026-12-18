@@ -2,7 +2,7 @@ from nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 
 
 def test_all_nodes_are_registered_with_display_names():
-    assert len(NODE_CLASS_MAPPINGS) == 28
+    assert len(NODE_CLASS_MAPPINGS) == 29
     assert set(NODE_CLASS_MAPPINGS) == set(NODE_DISPLAY_NAME_MAPPINGS)
 
 
@@ -60,3 +60,13 @@ def test_dlss5_nodes_are_registered_with_legacy_and_flash_ids():
 
 def test_device_independent_video_interpolator_is_registered():
     assert "FlashOpticalFlowFrameInterpolator" in NODE_CLASS_MAPPINGS
+
+
+
+def test_flash_attention_optimizer_patch_is_registered():
+    assert "FlashAttentionOptimizerPatch" in NODE_CLASS_MAPPINGS
+    required = NODE_CLASS_MAPPINGS["FlashAttentionOptimizerPatch"].INPUT_TYPES()["required"]
+    assert required["enable_patch"][0] == "BOOLEAN"
+    assert required["enable_triton"][0] == "BOOLEAN"
+    assert required["enable_sageattention"][0] == "BOOLEAN"
+    assert required["enable_width_range"][0] == "BOOLEAN"
