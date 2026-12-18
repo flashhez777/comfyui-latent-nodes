@@ -22,3 +22,23 @@ def test_universal_connector_uses_comfy_wildcard_socket():
 def test_latent_rescale_node_exposes_vae_aligned_report():
     node = NODE_CLASS_MAPPINGS["FlashLatentRescale"]
     assert node.RETURN_NAMES == ("samples", "actual_width", "actual_height", "rescale_report")
+
+
+def test_latent_rescale_node_executes_and_returns_native_latent():
+    import torch
+
+    node = NODE_CLASS_MAPPINGS["FlashLatentRescale"]()
+    latent = {"samples": torch.ones(1, 4, 8, 16), "noise_mask": torch.ones(1, 1, 8, 16)}
+    result, width, height, report = node.rescale(
+        latent, 64, 64, 8, "contain", "nearest", "zeros", None,
+    )
+    assert result["samples"].shape == (1, 4, 8, 8)
+    assert result["noise_mask"].shape == (1, 1, 8, 8)
+    assert (width, height) == (64, 64)
+    assert "contain" in report
+
+
+def test_universal_connector_forwards_the_original_payload():
+    node = NODE_CLASS_MAPPINGS["FlashUniversalConnector"]()
+    payload = {"arbitrary": object(), "samples": [1, 2, 3]}
+    assert node.forward(payload)[0] is payload
