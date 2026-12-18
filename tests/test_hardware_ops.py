@@ -57,3 +57,30 @@ def test_vram_plan_uses_conservative_cpu_settings(monkeypatch):
 def test_vram_planner_rejects_invalid_requests(kwargs):
     with pytest.raises(ValueError):
         hardware_ops.plan_vram_budget(**kwargs)
+
+
+def test_comfy_memory_api_uses_total_free_not_allocator_only_free(monkeypatch):
+    import sys
+    import types
+
+    comfy_package = types.ModuleType("comfy")
+    comfy_package.__path__ = []
+    mm = types.ModuleType("comfy.model_management")
+    mm.get_torch_device = lambda: "cuda:0"
+    mm.get_torch_device_name = lambda device: "NVIDIA GeForce RTX 5090"
+    mm.get_free_memory = lambda device, torch_free_too=False: (
+        10 * 1024**3, 128 * 1024**2
+    )
+    mm.get_total_memory = lambda device, torch_total_too=False: (
+        24 * 1024**3, 512 * 1024**2
+    )
+    comfy_package.model_management = mm
+    monkeypatch.setitem(sys.modules, "comfy", comfy_package)
+    monkeypatch.setitem(sys.modules, "comfy.model_management", mm)
+
+    device, name, free, total, source = hardware_ops._memory_from_comfy()
+    assert device == "cuda:0"
+    assert "RTX 5090" in name
+    assert free == 10 * 1024**3
+    assert total == 24 * 1024**3
+    assert source == "ComfyUI model_management"
