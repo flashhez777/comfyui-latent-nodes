@@ -1,0 +1,263 @@
+"""ComfyUI node wrappers for the Flash Latent Nodes toolkit."""
+
+from __future__ import annotations
+
+try:  # ComfyUI imports custom nodes as packages; this fallback helps local tests.
+    from .latent_ops import (
+        add_latent_noise,
+        blend_latents,
+        latent_statistics,
+        masked_blend_latents,
+        normalize_latent,
+        resize_latent,
+        scale_latent,
+        sharpen_latent,
+    )
+except ImportError:  # pragma: no cover - used when nodes.py is imported directly
+    from latent_ops import (
+        add_latent_noise,
+        blend_latents,
+        latent_statistics,
+        masked_blend_latents,
+        normalize_latent,
+        resize_latent,
+        scale_latent,
+        sharpen_latent,
+    )
+
+
+class FlashLatentScale:
+    """Adjust the amplitude of every value in a latent tensor."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "samples": ("LATENT",),
+                "multiplier": ("FLOAT", {"default": 1.0, "min": -10.0, "max": 10.0, "step": 0.01}),
+            }
+        }
+
+    RETURN_TYPES = ("LATENT",)
+    RETURN_NAMES = ("samples",)
+    FUNCTION = "apply"
+    CATEGORY = "Flash/Latent/Basic"
+    DESCRIPTION = "Scale latent amplitude without changing its shape or metadata."
+
+    def apply(self, samples, multiplier):
+        return (scale_latent(samples, multiplier),)
+
+
+class FlashLatentResize:
+    """Resize image or video latents and keep attached noise masks aligned."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "samples": ("LATENT",),
+                "width_scale": ("FLOAT", {"default": 1.0, "min": 0.0625, "max": 8.0, "step": 0.0625}),
+                "height_scale": ("FLOAT", {"default": 1.0, "min": 0.0625, "max": 8.0, "step": 0.0625}),
+                "temporal_scale": ("FLOAT", {"default": 1.0, "min": 0.0625, "max": 8.0, "step": 0.0625}),
+                "mode": (["bilinear", "bicubic", "nearest", "area"],),
+            }
+        }
+
+    RETURN_TYPES = ("LATENT",)
+    RETURN_NAMES = ("samples",)
+    FUNCTION = "resize"
+    CATEGORY = "Flash/Latent/Transform"
+    DESCRIPTION = "Resize latent width/height and, for video latents, frame count."
+
+    def resize(self, samples, width_scale, height_scale, temporal_scale, mode):
+        return (
+            resize_latent(
+                samples,
+                height_scale=height_scale,
+                width_scale=width_scale,
+                temporal_scale=temporal_scale,
+                mode=mode,
+            ),
+        )
+
+
+class FlashLatentBlend:
+    """Blend two latents after aligning the second to the first."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "samples_a": ("LATENT",),
+                "samples_b": ("LATENT",),
+                "second_weight": ("FLOAT", {"default": 0.5, "min": 0.0, "max": 1.0, "step": 0.01}),
+                "resize_mode": (["bilinear", "bicubic", "nearest", "area"],),
+            }
+        }
+
+    RETURN_TYPES = ("LATENT",)
+    RETURN_NAMES = ("samples",)
+    FUNCTION = "blend"
+    CATEGORY = "Flash/Latent/Blend"
+    DESCRIPTION = "Linearly mix two latents. The output follows the shape and metadata of samples_a."
+
+    def blend(self, samples_a, samples_b, second_weight, resize_mode):
+        return (blend_latents(samples_a, samples_b, second_weight, mode=resize_mode),)
+
+
+class FlashLatentMaskedBlend:
+    """Blend a second latent over the first using a ComfyUI mask."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "samples_a": ("LATENT",),
+                "samples_b": ("LATENT",),
+                "mask": ("MASK",),
+                "strength": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01}),
+                "resize_mode": (["bilinear", "bicubic", "nearest", "area"],),
+            }
+        }
+
+    RETURN_TYPES = ("LATENT",)
+    RETURN_NAMES = ("samples",)
+    FUNCTION = "blend"
+    CATEGORY = "Flash/Latent/Blend"
+    DESCRIPTION = "Blend samples_b into samples_a where the mask is white."
+
+    def blend(self, samples_a, samples_b, mask, strength, resize_mode):
+        return (
+            masked_blend_latents(
+                samples_a,
+                samples_b,
+                mask,
+                strength=strength,
+                mode=resize_mode,
+            ),
+        )
+
+
+class FlashLatentNoise:
+    """Inject seeded Gaussian or uniform noise into a latent."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "samples": ("LATENT",),
+                "strength": ("FLOAT", {"default": 0.15, "min": 0.0, "max": 1.0, "step": 0.01}),
+                "seed": ("INT", {"default": 0, "min": 0, "max": 9223372036854775807}),
+                "distribution": (["gaussian", "uniform"],),
+                "mode": (["add", "blend"],),
+            }
+        }
+
+    RETURN_TYPES = ("LATENT",)
+    RETURN_NAMES = ("samples",)
+    FUNCTION = "apply"
+    CATEGORY = "Flash/Latent/Noise"
+    DESCRIPTION = "Generate repeatable latent noise from a local seed; no global RNG state is changed."
+
+    def apply(self, samples, strength, seed, distribution, mode):
+        return (
+            add_latent_noise(
+                samples,
+                strength=strength,
+                seed=seed,
+                distribution=distribution,
+                mode=mode,
+            ),
+        )
+
+
+class FlashLatentNormalize:
+    """Normalize latent RMS for a whole sample or each channel."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "samples": ("LATENT",),
+                "target_rms": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 5.0, "step": 0.01}),
+                "normalization": (["per_sample", "per_channel"],),
+            }
+        }
+
+    RETURN_TYPES = ("LATENT",)
+    RETURN_NAMES = ("samples",)
+    FUNCTION = "normalize"
+    CATEGORY = "Flash/Latent/Transform"
+    DESCRIPTION = "Set latent root-mean-square amplitude while safely preserving zero tensors."
+
+    def normalize(self, samples, target_rms, normalization):
+        return (
+            normalize_latent(
+                samples,
+                target_rms=target_rms,
+                per_channel=(normalization == "per_channel"),
+            ),
+        )
+
+
+class FlashLatentSharpen:
+    """Apply latent-space unsharp masking."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "samples": ("LATENT",),
+                "amount": ("FLOAT", {"default": 0.5, "min": 0.0, "max": 3.0, "step": 0.05}),
+                "kernel_size": ([3, 5, 7],),
+            }
+        }
+
+    RETURN_TYPES = ("LATENT",)
+    RETURN_NAMES = ("samples",)
+    FUNCTION = "sharpen"
+    CATEGORY = "Flash/Latent/Transform"
+    DESCRIPTION = "Enhance local latent contrast with an unsharp-mask high-pass operation."
+
+    def sharpen(self, samples, amount, kernel_size):
+        return (sharpen_latent(samples, amount=amount, kernel_size=kernel_size),)
+
+
+class FlashLatentStatistics:
+    """Expose numeric diagnostics for the input latent."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"samples": ("LATENT",)}}
+
+    RETURN_TYPES = ("FLOAT", "FLOAT", "FLOAT", "FLOAT", "FLOAT")
+    RETURN_NAMES = ("minimum", "maximum", "mean", "std", "rms")
+    FUNCTION = "measure"
+    CATEGORY = "Flash/Latent/Diagnostics"
+    DESCRIPTION = "Measure minimum, maximum, mean, population standard deviation, and RMS."
+
+    def measure(self, samples):
+        return latent_statistics(samples)
+
+
+NODE_CLASS_MAPPINGS = {
+    "FlashLatentScale": FlashLatentScale,
+    "FlashLatentResize": FlashLatentResize,
+    "FlashLatentBlend": FlashLatentBlend,
+    "FlashLatentMaskedBlend": FlashLatentMaskedBlend,
+    "FlashLatentNoise": FlashLatentNoise,
+    "FlashLatentNormalize": FlashLatentNormalize,
+    "FlashLatentSharpen": FlashLatentSharpen,
+    "FlashLatentStatistics": FlashLatentStatistics,
+}
+
+NODE_DISPLAY_NAME_MAPPINGS = {
+    "FlashLatentScale": "Flash Latent Scale",
+    "FlashLatentResize": "Flash Latent Resize",
+    "FlashLatentBlend": "Flash Latent Blend",
+    "FlashLatentMaskedBlend": "Flash Latent Masked Blend",
+    "FlashLatentNoise": "Flash Latent Noise",
+    "FlashLatentNormalize": "Flash Latent Normalize",
+    "FlashLatentSharpen": "Flash Latent Sharpen",
+    "FlashLatentStatistics": "Flash Latent Statistics",
+}
