@@ -261,7 +261,7 @@ def test_auto_bucket_mode_params_defer_scale(monkeypatch):
     common_mod = _pkg.dlss5nr.common
     monkeypatch.setattr(common_mod, "check_runtime_files", lambda *a, **k: None)
     monkeypatch.setattr(common_mod, "resolve_runtime_dir", lambda *a, **k: common_mod.PLUGIN_ROOT / "runtime")
-    nodes = _pkg.dlss5_nodes
+    nodes = importlib.import_module(_PKG_NAME + ".dlss5_nodes")
     params = nodes._build_params({"upscaling_mode": "4K", "runtime_dir": "/nonexistent-runtime-for-test"})
     assert params["auto_bucket"] == "4K"
     assert params["scale"] is None
