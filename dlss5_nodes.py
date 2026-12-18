@@ -377,10 +377,18 @@ class RH_DLSS5Enhance:
             img_params, auto_note = _resolve_auto_scale(params, int(image.shape[2]), int(image.shape[1]))
             result, iw, ih, ow, oh, order, engine = _run_frames(image, img_params, backend_name)
             out_image = result
+            # Expose both native ComfyUI output types for IMAGE input: IMAGE
+            # remains directly saveable, while VIDEO is available to downstream
+            # video nodes without requiring a separate conversion node.
+            from .dlss5nr.videoout import build_video
+            image_video, image_video_note = build_video(result, 24.0, None, None)
+            if image_video is not None:
+                out_video = image_video
             notes.append(
                 f"IMAGE {int(image.shape[0])} frames {iw}x{ih}->{ow}x{oh} via {backend_name} "
                 f"(channel {order}, motion {engine}{', hdr' if params['hdr'] else ''}{gt_note})"
                 + (f"; {auto_note}" if auto_note else "")
+                + (f"; {image_video_note}" if image_video_note else "")
             )
 
         if video is not None:
@@ -417,6 +425,11 @@ class RH_DLSS5Enhance:
                 keep_audio = params["keep_audio"]
                 vid_params, auto_note = _resolve_auto_scale(params, int(frames.shape[2]), int(frames.shape[1]))
                 result, iw, ih, ow, oh, order, engine = _run_frames(frames, vid_params, backend_name)
+                # The decoded frames already reside in memory, so expose them
+                # on the IMAGE socket as well as rebuilding the VIDEO object.
+                # File-backed chunked streaming above deliberately avoids this
+                # full-frame materialization to preserve bounded host memory.
+                out_image = result
                 from .dlss5nr.videoout import build_video
 
                 video_obj, note = build_video(
