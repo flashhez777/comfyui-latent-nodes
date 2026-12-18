@@ -151,3 +151,38 @@ def test_visual_token_budget_zero_disables_limiter_without_changing_request():
 def test_visual_token_budget_rejects_invalid_requests(kwargs):
     with pytest.raises(ValueError):
         hardware_ops.plan_visual_token_budget(**kwargs)
+
+
+def test_visual_token_budget_caps_frames_when_budget_is_smaller_than_frame_count():
+    result = hardware_ops.plan_visual_token_budget(
+        width=1024, height=1024, frames=10,
+        max_visual_tokens=3, vae_scale=8, latent_patch_size=1,
+        policy="Preserve frames",
+    )
+    assert result["recommended_frames"] == 3
+    assert result["recommended_tokens"] == 3
+    assert result["recommended_width"] == 8
+    assert result["recommended_height"] == 8
+    assert result["recommended_tokens"] <= 3
+
+
+@pytest.mark.parametrize("width,height,frames,limit,vae_scale,patch_size", [
+    (1920, 1080, 1, 10000, 8, 1),
+    (3840, 2160, 24, 262144, 8, 1),
+    (1025, 513, 7, 4096, 8, 2),
+    (7680, 4320, 2, 1, 8, 1),
+    (512, 512, 32, 32768, 8, 2),
+])
+@pytest.mark.parametrize("policy", ["Preserve resolution", "Preserve frames"])
+def test_visual_token_budget_never_exceeds_a_positive_cap(
+    width, height, frames, limit, vae_scale, patch_size, policy
+):
+    result = hardware_ops.plan_visual_token_budget(
+        width=width, height=height, frames=frames,
+        max_visual_tokens=limit, vae_scale=vae_scale,
+        latent_patch_size=patch_size, policy=policy,
+    )
+    assert result["recommended_tokens"] <= limit
+    assert 1 <= result["recommended_frames"] <= frames
+    assert 1 <= result["recommended_width"] <= width
+    assert 1 <= result["recommended_height"] <= height
