@@ -53,12 +53,14 @@ def interpolate_frames(
     """Interpolate an IMAGE batch; result has (T-1)*multiplier+1 frames.
 
     OpenCV flow estimation runs on CPU and therefore works independently of the
-    active CUDA/ROCm/XPU/MPS backend. If OpenCV or flow is unavailable, the
-    function uses a deterministic linear blend. It is not a learned frame
-    generation model and cannot hallucinate occluded content.
+    active CUDA/ROCm/XPU/MPS backend. When flow is unavailable or a scene cut is
+    detected, intermediate frames use native-precision torch.lerp. Original
+    endpoints are preserved without 8-bit quantization.
     """
     if not isinstance(images, torch.Tensor) or images.ndim != 4 or images.shape[-1] != 3:
         raise ValueError("images must be a ComfyUI RGB IMAGE tensor [T,H,W,3].")
+    if not images.is_floating_point():
+        raise TypeError("ComfyUI IMAGE frames must use a floating-point dtype.")
     if images.shape[0] < 1 or images.shape[1] < 1 or images.shape[2] < 1:
         raise ValueError("images must contain at least one non-empty frame.")
     if multiplier not in {2, 3, 4}:
@@ -78,14 +80,20 @@ def interpolate_frames(
     grid_x, grid_y = np.meshgrid(
         np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32)
     )
-    output_u8: list[np.ndarray] = []
+    output_frames: list[torch.Tensor] = [images[0]]
     actual_engines: set[str] = set()
-    previous = np.clip(images[0].detach().to(device="cpu", dtype=torch.float32).numpy(), 0, 1)
+
+    previous_tensor = images[0]
+    previous = np.clip(
+        previous_tensor.detach().to(device="cpu", dtype=torch.float32).numpy(), 0, 1
+    )
     previous_u8 = np.round(previous * 255).astype(np.uint8)
-    output_u8.append(previous_u8)
 
     for index in range(1, frame_count):
-        current = np.clip(images[index].detach().to(device="cpu", dtype=torch.float32).numpy(), 0, 1)
+        current_tensor = images[index]
+        current = np.clip(
+            current_tensor.detach().to(device="cpu", dtype=torch.float32).numpy(), 0, 1
+        )
         current_u8 = np.round(current * 255).astype(np.uint8)
         scene_change = float(np.mean(np.abs(
             previous_u8.astype(np.float32) - current_u8.astype(np.float32)
@@ -108,13 +116,12 @@ def interpolate_frames(
         for step in range(1, multiplier):
             alpha = step / float(multiplier)
             if forward is None or backward is None or cv2 is None:
-                middle = (
-                    previous_u8.astype(np.float32) * (1.0 - alpha)
-                    + current_u8.astype(np.float32) * alpha
-                )
+                # Keep the no-flow path in the source precision and on the
+                # source device; do not round-trip through uint8.
+                middle_tensor = torch.lerp(previous_tensor, current_tensor, alpha)
             else:
-                # Backward sampling maps are the stable way to synthesize an
-                # intermediate image from forward/backward flow fields.
+                # Backward sampling maps synthesize an intermediate frame from
+                # forward/backward flow fields. CPU remap is backend-neutral.
                 map_ax = grid_x - alpha * forward[..., 0]
                 map_ay = grid_y - alpha * forward[..., 1]
                 map_bx = grid_x - (1.0 - alpha) * backward[..., 0]
@@ -127,19 +134,23 @@ def interpolate_frames(
                     current_u8, map_bx, map_by, cv2.INTER_LINEAR,
                     borderMode=cv2.BORDER_REPLICATE,
                 ).astype(np.float32)
-                middle = warped_a * (1.0 - alpha) + warped_b * alpha
-            output_u8.append(np.clip(np.round(middle), 0, 255).astype(np.uint8))
+                middle = (warped_a * (1.0 - alpha) + warped_b * alpha) / 255.0
+                middle_tensor = torch.from_numpy(middle).to(
+                    device=images.device, dtype=images.dtype
+                )
+            output_frames.append(middle_tensor)
 
-        output_u8.append(current_u8)
+        output_frames.append(current_tensor)
+        previous_tensor = current_tensor
         previous_u8 = current_u8
 
-    stacked = np.stack(output_u8, axis=0).astype(np.float32) / 255.0
-    output = torch.from_numpy(stacked).to(device=images.device, dtype=images.dtype)
+    output = torch.stack(output_frames, dim=0)
     engine_report = ", ".join(sorted(actual_engines))
     report = (
         f"Generated {output.shape[0]} frames from {frame_count} source frames "
         f"({multiplier}x timeline); flow engine(s): {engine_report}. "
-        "OpenCV flow is CPU-based and device-independent; missing flow falls back to linear blending. "
-        "This is classical motion compensation, not AI frame generation."
+        "OpenCV flow is CPU-based and device-independent; missing flow falls back to native-precision "
+        "linear blending. Original source frames are preserved. This is classical motion "
+        "compensation, not AI frame generation."
     )
     return output, report
