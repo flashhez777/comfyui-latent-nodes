@@ -169,3 +169,29 @@ def test_video_sampler_unwraps_sampler_tuple_and_blends_overlap(monkeypatch):
     assert torch.allclose(result["samples"], torch.full_like(samples, 0.1))
     assert len(calls) >= 2
     assert "overlapping windows" in report
+
+
+
+def test_auto_vram_manager_exposes_and_returns_visual_token_budget(monkeypatch):
+    monkeypatch.setattr(advanced_nodes, "plan_vram_budget", memory_plan)
+    node = advanced_nodes.FlashAutoVRAMManager()
+    result = node.plan(
+        width=1920, height=1080, frames=4, workload="balanced",
+        reserve_mb=512, safety_margin=0.2, max_visual_tokens=20000,
+        vae_scale=8, latent_patch_size=2, token_policy="Preserve resolution",
+    )
+    assert len(result) == 11
+    assert result[0:4] == (256, 32, 1, 4)
+    assert result[5] == 32640
+    assert result[6] == 16320
+    assert result[7:10] == (1920, 1080, 2)
+    assert "visual tokens" in result[4].lower()
+    assert "Preserve resolution" in result[10]
+
+
+def test_auto_vram_manager_declares_token_limiter_widgets():
+    required = advanced_nodes.FlashAutoVRAMManager.INPUT_TYPES()["required"]
+    assert required["max_visual_tokens"][1]["default"] > 0
+    assert required["vae_scale"][1]["default"] == 8
+    assert required["latent_patch_size"][1]["default"] == 1
+    assert "Preserve frames" in required["token_policy"][0]
