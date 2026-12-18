@@ -201,6 +201,32 @@ git clone https://github.com/flashhez777/comfyui-latent-nodes.git
 
 Restart ComfyUI and search for `Flash Latent`, `Flash Neural Render`, `Flash DLSS5`, `Flash Attention`, `Flash Auto VRAM`, `Flash Universal Connector` or `Flash Video`. The repository does not include sample workflow JSON files.
 
+## FFmpeg and FFprobe
+
+The video utilities and the DLSS5 media tests use the external `ffmpeg` and `ffprobe` command-line tools. Install FFmpeg so both executables are available on `PATH`; FFprobe is included in the FFmpeg builds referenced below.
+
+**Windows (PowerShell / winget):**
+
+~~~powershell
+winget install --id Gyan.FFmpeg --exact
+~~~
+
+**Debian / Ubuntu Linux:**
+
+~~~bash
+sudo apt-get update
+sudo apt-get install -y ffmpeg
+~~~
+
+Open a new terminal after installation, then verify both commands:
+
+~~~powershell
+ffmpeg -version
+ffprobe -version
+~~~
+
+The GitHub Actions workflow installs FFmpeg before running pytest, so the video decode/probe tests execute in CI instead of being skipped. Local test runs continue to skip only the FFmpeg-dependent cases when either executable is unavailable.
+
 ## Development and tests
 
 The tensor operations and wrapper logic are testable without a live ComfyUI server:
