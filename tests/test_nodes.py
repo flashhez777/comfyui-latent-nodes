@@ -70,3 +70,17 @@ def test_flash_attention_optimizer_patch_is_registered():
     assert required["enable_triton"][0] == "BOOLEAN"
     assert required["enable_sageattention"][0] == "BOOLEAN"
     assert required["enable_width_range"][0] == "BOOLEAN"
+
+
+def test_dlss5_nodes_use_standard_comfy_image_video_and_audio_sockets():
+    enhance = NODE_CLASS_MAPPINGS["RH_DLSS5Enhance"]
+    interpolate = NODE_CLASS_MAPPINGS["RH_DLSS5FrameInterpolation"]
+    assert enhance.RETURN_TYPES == ("IMAGE", "VIDEO", "STRING")
+    assert interpolate.RETURN_TYPES == ("IMAGE", "VIDEO", "STRING")
+    enhance_optional = enhance.INPUT_TYPES()["optional"]
+    interpolate_optional = interpolate.INPUT_TYPES()["optional"]
+    assert enhance_optional["image"][0] == "IMAGE"
+    assert enhance_optional["video"][0] == "VIDEO"
+    assert interpolate_optional["image"][0] == "IMAGE"
+    assert interpolate_optional["video"][0] == "VIDEO"
+    assert interpolate_optional["audio"][0] == "AUDIO"
