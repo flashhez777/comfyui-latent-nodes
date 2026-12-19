@@ -57,6 +57,7 @@ The experimental auto node selects its VapourSynth bridge only after its strict 
 | **Flash Attention Diagnostics** | Inspect PyTorch SDPA and installed SageAttention, Triton, FlashAttention and xFormers packages without claiming they are active. |
 | **Flash Attention Optimizer Patch** | Clone a ComfyUI MODEL and attach a per-model Boolean-controlled SageAttention/Triton attention override with a configurable head-width range and PyTorch fallback. |
 | **Flash Token Merging (ToMeSD)** | Clone a ComfyUI MODEL and merge redundant 2D self-attention query tokens with deterministic bipartite matching; expose merge ratio, minimum sequence length and independent seed. |
+| **Flash H3 Token & VRAM Coordinator** | H3-specific resolution-aware video-attention budgeting, streamed QKV/MLP activation memory and lower-retention attention-value handling; preserves dense text/audio/reference context. |
 | **Flash Memory Reclaimer** | Collect unused Python objects and optionally clear the active PyTorch allocator cache. |
 | **Flash Universal Connector (Any Type)** | Forward arbitrary ComfyUI socket payloads unchanged through a wildcard socket; it does not convert data types. |
 | **Flash Optical Flow Frame Interpolator** | Device-independent CPU OpenCV DIS/Farneback motion interpolation, with native-precision linear blending when flow is unavailable or a scene cut occurs. |
@@ -68,7 +69,7 @@ The experimental auto node selects its VapourSynth bridge only after its strict 
 | **Flash Render Tile Split** | Divide images into overlapping, edge-padded tiles that can be sent through an image model in smaller batches. |
 | **Flash Render Tile Merge** | Feather and merge processed tiles; supports uniform-resolution upscaling. |
 
-There are 32 registered node IDs, including compatibility aliases for the RH DLSS5 nodes. The original latent, neural-render and token-limiter nodes remain available.
+There are 33 registered node IDs, including compatibility aliases for the RH DLSS5 nodes. The original latent, neural-render and token-limiter nodes remain available.
 
 ## Real NVIDIA DLSS-NR setup
 
@@ -137,6 +138,24 @@ The manager adds a configurable `max_visual_tokens` budget (default 262,144; set
 `Preserve resolution` reduces the frame count first, and only reduces spatial resolution when a single frame exceeds the budget. `Preserve frames` keeps the requested frame count and scales spatial dimensions to fit; when the budget is smaller than the frame count, it also reduces frames because at least one token per frame is required. The node appends requested/recommended token counts and recommended width, height and frame count after the original five output sockets. Existing socket positions are preserved.
 
 The limiter is an estimator and recommendation stage, not a model tokenizer, hard attention mask or automatic image/video resizer. Connect its recommended width/height/frame outputs to downstream resizing or frame-selection nodes to enforce the recommendation. Actual transformer tokenization, memory use and context limits depend on model architecture.
+
+### H3 resolution-aware token and VRAM coordination
+
+**Flash H3 Token & VRAM Coordinator** is the H3-specific counterpart to the generic 2D **Flash Token Merging (ToMeSD)** node. It only accepts a MiniMax H3 MODEL and uses the public plan API from [Zironic/H3-Optimizations](https://github.com/Zironic/H3-Optimizations).
+
+Controls:
+
+- **Auto resolution budget** estimates target-video tokens from the requested width, height and frame count, then scales the target-video attention-link budget approximately with the square of the configured token ceiling.
+- **Manual video attention budget** sets an upper bound on the selected target-video attention density; **1.0** retains dense attention.
+- **Activation chunk rows** bounds streamed QKV/MLP activation processing.
+- **Lower attention VRAM** selects the supported chunk-scaled value-memory path.
+- **Denser early ramp** gives the early denoising steps a denser video-attention budget before ramping toward the selected budget.
+
+The estimator uses H3's published 16x spatial VAE compression followed by 2x2 transformer patching (effective 32x spatial reduction), and 4x temporal VAE compression. The estimate is advisory: causal-VAE boundaries, conditioning layout and sampler details can change the exact packed sequence. The node uses a quadratic budget approximation because attention-link work is approximately proportional to the square of target-video token count; backend tile rounding means it is not a hard cap.
+
+**This node does not delete latent rows or shorten the model's packed sequence.** It reduces target-video attention connections and bounds supported intermediate activations. Text, audio, reference conditioning, non-video queries and mixed boundary context remain dense in the H3 sparse backend. Sparse attention can change details, motion or prompt adherence; a lower budget is not lossless. Set Auto resolution budget off and the manual budget to **1.0** for dense, quality-first attention while retaining streamed activation-memory controls.
+
+Install H3-Optimizations into **ComfyUI/custom_nodes/** and use ComfyUI 0.40.0 or newer. Without that companion pack, the node remains visible but returns an actionable installation error when executed. The companion pack's backend availability depends on the installed GPU, PyTorch, ComfyUI and native-kernel environment. This repository does not bundle third-party H3 kernels or model weights.
 
 ### Triton and SageAttention: Boolean model-scoped patch
 

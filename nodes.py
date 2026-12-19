@@ -392,3 +392,19 @@ else:  # pragma: no cover - direct local test import
 
 NODE_CLASS_MAPPINGS.update(TOKEN_MERGING_NODE_CLASS_MAPPINGS)
 NODE_DISPLAY_NAME_MAPPINGS.update(TOKEN_MERGING_DISPLAY_NAME_MAPPINGS)
+
+# Resolution-aware MiniMax H3 token and activation-memory coordination.
+if __package__:
+    from .h3_token_coordinator import (
+        NODE_CLASS_MAPPINGS as H3_TOKEN_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as H3_TOKEN_DISPLAY_NAME_MAPPINGS,
+    )
+else:  # pragma: no cover - direct local test import
+    from h3_token_coordinator import (
+        NODE_CLASS_MAPPINGS as H3_TOKEN_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as H3_TOKEN_DISPLAY_NAME_MAPPINGS,
+    )
+
+NODE_CLASS_MAPPINGS.update(H3_TOKEN_NODE_CLASS_MAPPINGS)
+NODE_DISPLAY_NAME_MAPPINGS.update(H3_TOKEN_DISPLAY_NAME_MAPPINGS)
+
