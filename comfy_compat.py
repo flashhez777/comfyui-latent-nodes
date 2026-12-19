@@ -234,18 +234,27 @@ def _tiled_kwargs(
                 result[name] = int(overlap_t)
                 break
 
+    # Ignore the first positional parameter: it is the image/latent tensor
+    # supplied by _call_vae, and ComfyUI versions use different names for it.
+    positional_parameters = [
+        name for name, parameter in parameters.items()
+        if parameter.kind in (
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        )
+    ]
+    value_parameter = positional_parameters[0] if positional_parameters else None
+
     # A required parameter that we cannot supply means the method belongs to
     # another tiling contract. Prefer the normal VAE path over a guessed call.
     for name, parameter in parameters.items():
-        if name in result or parameter.kind in (
+        if name in result or name == value_parameter or parameter.kind in (
             inspect.Parameter.VAR_POSITIONAL,
             inspect.Parameter.VAR_KEYWORD,
         ):
             continue
         if parameter.default is inspect.Parameter.empty:
-            # The first bound-method parameter is the image/latent argument.
-            if name not in ("self", "image", "pixels", "samples", "latent", "x"):
-                return None
+            return None
     return result
 
 
