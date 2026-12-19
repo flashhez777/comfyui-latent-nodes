@@ -191,6 +191,27 @@ Use the same tile order and tile count returned by the splitter. Each processed 
 - This repository does not ship proprietary weights, runtimes or model checkpoints.
 - This repository does not activate NVIDIA Tensor Cores directly. PyTorch operations use the device and kernels selected by the installed runtime.
 
+## ComfyUI and PyTorch compatibility
+
+The node pack delegates model loading, sampling, VAE execution, accelerator selection and memory offload to the installed ComfyUI runtime. It does not install, upgrade or pin PyTorch inside an existing ComfyUI environment.
+
+A runtime compatibility layer detects the APIs that are actually present and adapts supported signatures for the native sampler, ControlNet application, tiled VAE, progress reporting and device-memory queries. Optional tiled execution uses the regular VAE path when a compatible tiled signature is not available. The attention patch is opt-in and model-scoped; unsupported device/dtype/layout cases and kernel failures return to ComfyUI's original attention implementation.
+
+The CPU CI matrix is configured for these package-level test combinations:
+
+| Python | PyTorch |
+| --- | --- |
+| 3.10 | 2.7.1 |
+| 3.11 | 2.7.1 |
+| 3.11 | 2.16.0 |
+| 3.12 | 2.16.0 |
+| 3.13 | 2.16.0 |
+| 3.14 | 2.16.0 |
+
+Python 3.10 coverage verifies the package layer; it does not imply that every ComfyUI release or third-party dependency supports Python 3.10. Likewise, these CI combinations do not certify every CUDA, ROCm, MPS, MUSA, MLU or NPU build, optional attention package, or third-party ComfyUI fork. Use the Python and Torch versions required by the ComfyUI release you install. Untested older versions and vendor-specific forks are best-effort.
+
+Performance controls remain conservative: the package does not force global TF32/autocast/SDPA flags, change Torch thread counts, wrap ComfyUI model calls in `torch.compile` or global `inference_mode`, automatically clear allocator caches, or move models behind ComfyUI's back. It retains FP32 accumulation for overlapping image/video reconstruction where this protects numerical stability.
+
 ## Installation
 
 Clone into `ComfyUI/custom_nodes`:
@@ -236,7 +257,7 @@ python -m pip install pytest torch numpy
 python -m pytest -q
 ~~~
 
-GitHub Actions runs the CPU test suite. Live GPU inference requires your actual ComfyUI model, VAE, accelerator drivers, and (for the optional NVIDIA path) a compatible locally configured DLSS-NR bridge.
+GitHub Actions runs the CPU test suite across the Python/PyTorch combinations listed above. These jobs exercise the package logic and mocked ComfyUI API surfaces; they do not replace live smoke tests against each ComfyUI release, GPU driver, optional accelerator, or NVIDIA DLSS runtime. Live GPU inference requires your actual ComfyUI model, VAE, accelerator drivers, and (for the optional NVIDIA path) a compatible locally configured DLSS-NR bridge.
 
 ## Optimization research references
 
