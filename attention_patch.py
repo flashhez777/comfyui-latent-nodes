@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import inspect
 from typing import Any
 
 import torch
@@ -42,6 +43,23 @@ def triton_runtime_available() -> bool:
         return bool(torch.cuda.is_available())
     except Exception:
         return False
+
+
+def comfy_attention_override_supported() -> bool:
+    """Check that the installed ComfyUI core actually consumes the model override key."""
+    try:
+        module = importlib.import_module("comfy.ldm.modules.attention")
+    except Exception:
+        return False
+
+    explicit = getattr(module, "OPTIMIZED_ATTENTION_OVERRIDE_SUPPORTED", None)
+    if explicit is not None:
+        return bool(explicit)
+    try:
+        source = inspect.getsource(module)
+    except (OSError, TypeError, ValueError):
+        return False
+    return "optimized_attention_override" in source
 
 
 def _dtype_supported(dtype: torch.dtype) -> bool:
@@ -398,6 +416,13 @@ def apply_attention_patch(
     clone = model.clone()
     if not enable_patch:
         return clone, "Flash attention patch disabled; returned an independent model clone."
+    if not comfy_attention_override_supported():
+        return (
+            clone,
+            "The installed ComfyUI core does not expose the per-model "
+            "optimized_attention_override hook; returned an unmodified model clone. "
+            "Native ComfyUI/PyTorch attention remains active.",
+        )
     model_options = getattr(clone, "model_options", None)
     if not isinstance(model_options, dict):
         raise TypeError("The cloned ComfyUI MODEL does not expose a model_options dictionary.")
