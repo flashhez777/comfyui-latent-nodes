@@ -33,6 +33,42 @@ class _NoopProgressBar:
             self.current = min(self.current, self.total)
 
 
+class _ProgressBarAdapter:
+    """Normalize absolute and incremental ComfyUI progress APIs."""
+
+    def __init__(self, progress_bar: Any, total: int) -> None:
+        self._progress_bar = progress_bar
+        self.total = max(0, int(total))
+        self.current = 0
+
+    def update_absolute(self, value: int, total: int | None = None) -> None:
+        if total is not None:
+            self.total = max(0, int(total))
+        target = max(0, int(value))
+        if self.total:
+            target = min(target, self.total)
+        method = getattr(self._progress_bar, "update_absolute", None)
+        if callable(method):
+            kwargs = {"total": self.total} if total is not None else {}
+            call_with_supported_kwargs(method, target, **kwargs)
+        else:
+            update = getattr(self._progress_bar, "update", None)
+            if callable(update):
+                call_with_supported_kwargs(update, max(0, target - self.current))
+        self.current = target
+
+    def update(self, value: int = 1) -> None:
+        increment = max(0, int(value))
+        update = getattr(self._progress_bar, "update", None)
+        if callable(update):
+            call_with_supported_kwargs(update, increment)
+            self.current += increment
+            if self.total:
+                self.current = min(self.current, self.total)
+        else:
+            self.update_absolute(self.current + increment)
+
+
 def _signature(function: Callable[..., Any]) -> inspect.Signature | None:
     try:
         return inspect.signature(function)
@@ -337,7 +373,7 @@ def create_progress_bar(total: int) -> Any:
         utils = importlib.import_module("comfy.utils")
         progress_bar = getattr(utils, "ProgressBar", None)
         if callable(progress_bar):
-            return progress_bar(int(total))
+            return _ProgressBarAdapter(progress_bar(int(total)), int(total))
     except Exception:
         pass
     return _NoopProgressBar(total)
