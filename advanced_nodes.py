@@ -11,6 +11,8 @@ if __package__:
         encode_vae,
         run_common_ksampler,
         sampler_options,
+        vae_spatial_compression,
+        vae_spatial_compression,
     )
     from .hardware_ops import hardware_info, plan_vram_budget, plan_visual_token_budget
     from .temporal_ops import temporal_reconstruct
@@ -70,10 +72,7 @@ def _comfy_image_inference(
     batch_limit = max(1, min(batch, int(plan["tile_batch"])))
     tile_size = max(64, (int(plan["tile_size"]) // 64) * 64)
     tile_overlap = min(64, tile_size // 4)
-    try:
-        decode_compression = int(vae.spacial_compression_decode())
-    except Exception:
-        decode_compression = 8
+    decode_compression = vae_spatial_compression(vae, direction="decode", default=8)
     has_tiled_vae = callable(getattr(vae, "encode_tiled", None)) and callable(
         getattr(vae, "decode_tiled", None)
     )
