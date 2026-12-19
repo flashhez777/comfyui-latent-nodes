@@ -2,7 +2,7 @@ from nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 
 
 def test_all_nodes_are_registered_with_display_names():
-    assert len(NODE_CLASS_MAPPINGS) == 31
+    assert len(NODE_CLASS_MAPPINGS) == 32
     assert set(NODE_CLASS_MAPPINGS) == set(NODE_DISPLAY_NAME_MAPPINGS)
 
 
@@ -61,6 +61,14 @@ def test_dlss5_nodes_are_registered_with_legacy_and_flash_ids():
 def test_device_independent_video_interpolator_is_registered():
     assert "FlashOpticalFlowFrameInterpolator" in NODE_CLASS_MAPPINGS
 
+
+
+def test_flash_token_merging_model_patch_is_registered():
+    assert "FlashTokenMergingModel" in NODE_CLASS_MAPPINGS
+    node = NODE_CLASS_MAPPINGS["FlashTokenMergingModel"]
+    required = node.INPUT_TYPES()["required"]
+    assert {"model", "ratio", "minimum_tokens", "seed"} <= set(required)
+    assert node.RETURN_TYPES == ("MODEL", "STRING")
 
 
 def test_flash_attention_optimizer_patch_is_registered():
