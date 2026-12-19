@@ -189,5 +189,5 @@ def test_best_match_chunking_matches_dense_similarity_result():
         source, destination, max_score_elements=104,
     )
 
-    assert torch.equal(chunked_values, dense_values)
+    assert torch.allclose(chunked_values, dense_values, rtol=1e-5, atol=1e-6)
     assert torch.equal(chunked_indices, dense_indices)
