@@ -180,8 +180,9 @@ def test_zero_similarity_vectors_do_not_create_nan_values():
 def test_best_match_chunking_matches_dense_similarity_result():
     from token_merging import _best_matches
 
-    source = torch.randn(2, 31, 16)
-    destination = torch.randn(2, 13, 16)
+    generator = torch.Generator(device="cpu").manual_seed(1234)
+    source = torch.randn(2, 31, 16, generator=generator)
+    destination = torch.randn(2, 13, 16, generator=generator)
     dense_values, dense_indices = (
         source @ destination.transpose(-1, -2)
     ).max(dim=-1)
