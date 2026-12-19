@@ -148,3 +148,48 @@ def test_progress_bar_has_noop_fallback(monkeypatch):
     bar.update_absolute(45)
 
     assert bar.current == 45
+
+
+def test_vae_spatial_compression_supports_historical_and_correct_spellings():
+    class HistoricalVAE:
+        def spacial_compression_decode(self):
+            return 8
+
+    class CorrectedVAE:
+        def spatial_compression_decode(self):
+            return 16
+
+    assert comfy_compat.vae_spatial_compression(HistoricalVAE()) == 8
+    assert comfy_compat.vae_spatial_compression(CorrectedVAE()) == 16
+    assert comfy_compat.vae_spatial_compression(object(), default=4) == 4
+
+
+def test_comfy_memory_query_adapts_older_signatures(monkeypatch):
+    comfy_package = types.ModuleType("comfy")
+    comfy_package.__path__ = []
+    memory = types.ModuleType("comfy.model_management")
+    memory.get_free_memory = lambda device: (512, 128)
+    memory.get_total_memory = lambda device: (1024, 256)
+    comfy_package.model_management = memory
+    monkeypatch.setitem(sys.modules, "comfy", comfy_package)
+    monkeypatch.setitem(sys.modules, "comfy.model_management", memory)
+
+    assert comfy_compat.query_comfy_memory("cuda:0") == ((512, 128), (1024, 256))
+
+
+def test_decode_tiled_vae_uses_legacy_tile_size_signature():
+    class VAE:
+        def decode(self, samples):
+            return samples - 2
+
+        def decode_tiled(self, samples, tile_size=64, overlap=16):
+            return samples + tile_size + overlap
+
+    latent = torch.zeros(1, 4, 8, 8)
+    result, tiled = comfy_compat.decode_vae(
+        VAE(), latent, tiled=True, tile_x=32, tile_y=32, overlap=8,
+        tile_t=4, overlap_t=1,
+    )
+
+    assert tiled is True
+    assert torch.equal(result, latent + 40)
