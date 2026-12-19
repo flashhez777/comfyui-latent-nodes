@@ -12,7 +12,6 @@ if __package__:
         run_common_ksampler,
         sampler_options,
         vae_spatial_compression,
-        vae_spatial_compression,
     )
     from .hardware_ops import hardware_info, plan_vram_budget, plan_visual_token_budget
     from .temporal_ops import temporal_reconstruct
@@ -24,6 +23,7 @@ else:  # pragma: no cover - direct local test import
         encode_vae,
         run_common_ksampler,
         sampler_options,
+        vae_spatial_compression,
     )
     from hardware_ops import hardware_info, plan_vram_budget, plan_visual_token_budget
     from temporal_ops import temporal_reconstruct
