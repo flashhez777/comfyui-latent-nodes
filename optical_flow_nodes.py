@@ -1,12 +1,10 @@
 """GPU-independent optical-flow frame interpolation ComfyUI node."""
 from __future__ import annotations
 
-try:
+if __package__:
     from .optical_flow_ops import interpolate_frames
-except ImportError:  # pragma: no cover
+else:  # pragma: no cover - direct local test import
     from optical_flow_ops import interpolate_frames
-
-
 class FlashOpticalFlowFrameInterpolator:
     @classmethod
     def INPUT_TYPES(cls):
