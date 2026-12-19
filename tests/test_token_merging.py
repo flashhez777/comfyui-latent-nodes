@@ -53,7 +53,7 @@ def test_token_merge_returns_identity_for_zero_ratio_or_below_threshold():
 @pytest.mark.parametrize(
     "original_shape",
     [
-        (1, 4, 4, 16),       # token count does not match the spatial grid
+        (1, 4, 4, 8),        # token count does not match the spatial grid
         (1, 4, 2, 8, 8),     # video / 5D tensor metadata
         None,
     ],
@@ -149,3 +149,29 @@ def test_model_without_comfyui_attention_patch_hooks_is_rejected():
         apply_token_merging(
             UnsupportedModel(), ratio=0.3, minimum_tokens=8, seed=0,
         )
+
+
+
+def test_token_merging_handles_non_divisible_spatial_dimensions():
+    metric = torch.randn(2, 63, 12)
+    merge, unmerge = bipartite_soft_matching_random2d(
+        metric, width=9, height=7, stride_x=2, stride_y=2,
+        tokens_to_merge=12, seed=9,
+    )
+
+    reduced = merge(metric)
+    restored = unmerge(reduced)
+
+    assert reduced.shape == (2, 51, 12)
+    assert restored.shape == metric.shape
+    assert torch.isfinite(restored).all()
+
+
+def test_zero_similarity_vectors_do_not_create_nan_values():
+    metric = torch.zeros(1, 64, 8)
+    merge, unmerge = bipartite_soft_matching_random2d(
+        metric, 8, 8, 2, 2, 16, seed=0,
+    )
+
+    restored = unmerge(merge(metric))
+    assert torch.isfinite(restored).all()
