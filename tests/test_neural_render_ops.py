@@ -83,6 +83,18 @@ def test_temporal_mask_can_protect_regions():
     assert torch.equal(out, frames)
 
 
+def test_single_tile_split_avoids_batch_copy():
+    source = torch.rand(1, 64, 64, 3)
+    tiles, layout = split_image_tiles(source, tile_size=128, overlap=0)
+
+    assert tiles.shape == (1, 128, 128, 3)
+    assert layout["positions"] == [(0, 0, 0, 64, 64)]
+    # Edge padding still requires a new tensor; a full-size tile must be a view.
+    full_source = torch.rand(1, 128, 128, 3)
+    full_tiles, _ = split_image_tiles(full_source, tile_size=128, overlap=0)
+    assert full_tiles.data_ptr() == full_source.data_ptr()
+
+
 def test_tile_split_merge_roundtrip_without_processing():
     source = torch.rand(2, 700, 910, 3)
     tiles, layout = split_image_tiles(source, tile_size=256, overlap=32)
