@@ -362,6 +362,24 @@ def query_comfy_memory(device: Any) -> tuple[Any, Any] | None:
         return None
 
 
+def vae_spatial_compression(vae: Any, *, direction: str = "decode", default: int = 8) -> int:
+    """Read ComfyUI's spatial VAE compression despite historical spelling drift."""
+    if direction not in {"encode", "decode"}:
+        raise ValueError("direction must be 'encode' or 'decode'.")
+    fallback = max(1, int(default))
+    for spelling in ("spacial", "spatial"):
+        method = getattr(vae, f"{spelling}_compression_{direction}", None)
+        if callable(method):
+            try:
+                value = method()
+                value = int(value)
+                if value > 0:
+                    return value
+            except (TypeError, ValueError, RuntimeError, AttributeError):
+                continue
+    return fallback
+
+
 def runtime_versions() -> dict[str, str]:
     """Return Python and Torch version strings without importing ComfyUI."""
     import platform
