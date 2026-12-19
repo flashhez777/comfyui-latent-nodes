@@ -551,7 +551,6 @@ class RH_DLSS5FrameInterpolation:
         runtime_dir = str(kwargs.get("runtime_dir", "") or "")
         wine_prefix = str(kwargs.get("wine_prefix", "") or "")
 
-        from comfy.utils import ProgressBar
 
         out_image: Optional[torch.Tensor] = None
         out_video = None
