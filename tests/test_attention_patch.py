@@ -107,7 +107,8 @@ def test_override_respects_disabled_switches_and_width_filter(monkeypatch):
     assert called == ["base"]
 
 
-def test_model_patch_node_clones_model_and_sets_only_clone_override():
+def test_model_patch_node_clones_model_and_sets_only_clone_override(monkeypatch):
+    monkeypatch.setattr(attention_patch, "comfy_attention_override_supported", lambda: True)
     class FakePatcher:
         def __init__(self):
             self.model_options = {"transformer_options": {"keep": "yes"}}
@@ -134,6 +135,32 @@ def test_model_patch_node_clones_model_and_sets_only_clone_override():
     assert callable(options["optimized_attention_override"])
     assert "Triton" in report
 
+
+
+def test_model_patch_falls_back_when_comfy_core_hook_is_missing(monkeypatch):
+    class FakePatcher:
+        def __init__(self):
+            self.model_options = {"transformer_options": {"keep": "yes"}}
+
+        def clone(self):
+            cloned = FakePatcher()
+            cloned.model_options = {
+                "transformer_options": dict(self.model_options["transformer_options"])
+            }
+            return cloned
+
+    monkeypatch.setattr(attention_patch, "comfy_attention_override_supported", lambda: False)
+    original = FakePatcher()
+    result, report = attention_patch.apply_attention_patch(
+        original, enable_patch=True, enable_triton=True,
+        enable_sageattention=False, enable_width_range=False,
+        minimum_head_width=64, maximum_head_width=128,
+    )
+
+    assert result is not original
+    assert "optimized_attention_override" not in result.model_options["transformer_options"]
+    assert "does not expose" in report
+    assert "native ComfyUI/PyTorch attention" in report
 
 def test_disabled_model_patch_returns_clone_without_attention_override():
     class FakePatcher:
