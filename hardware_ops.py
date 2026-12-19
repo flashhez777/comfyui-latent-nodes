@@ -32,6 +32,9 @@ def _memory_from_comfy() -> tuple[str, str, int | None, int | None, str]:
         name = get_name(device) if callable(get_name) else str(device)
         memory = query_comfy_memory(device)
         if memory is None:
+            fallback = _memory_from_torch()
+            if fallback[2] is not None or fallback[3] is not None:
+                return fallback
             return str(device), str(name), None, None, "ComfyUI device; memory API unavailable"
         free_result, total_result = memory
         free = _first_memory_value(free_result)
