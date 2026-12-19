@@ -45,6 +45,51 @@ def _randint_with_local_seed(
         return torch.randint(high, size=shape, device="cpu", generator=generator).to(device)
 
 
+
+
+def _best_matches(
+    source_metric: torch.Tensor,
+    destination_metric: torch.Tensor,
+    *,
+    max_score_elements: int = 4_000_000,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Find each source's best destination without allocating a full similarity matrix.
+
+    The element budget includes the batch dimension. Chunking preserves the exact
+    per-source argmax while bounding the temporary score tensor for large latents.
+    """
+    if (
+        source_metric.ndim != 3 or destination_metric.ndim != 3
+        or source_metric.shape[0] != destination_metric.shape[0]
+        or source_metric.shape[-1] != destination_metric.shape[-1]
+        or source_metric.shape[1] < 1 or destination_metric.shape[1] < 1
+    ):
+        raise ValueError("Source and destination metrics must have compatible [B,N,C] shapes.")
+    max_score_elements = int(max_score_elements)
+    if max_score_elements < 1:
+        raise ValueError("max_score_elements must be at least 1.")
+
+    batch, source_count, _ = source_metric.shape
+    destination_count = int(destination_metric.shape[1])
+    chunk_size = max(
+        1,
+        min(
+            source_count,
+            max_score_elements // max(1, batch * destination_count),
+        ),
+    )
+    best_values = []
+    best_indices = []
+    destination_transposed = destination_metric.transpose(-1, -2)
+    for start in range(0, source_count, chunk_size):
+        scores = source_metric[:, start:start + chunk_size] @ destination_transposed
+        values, indices = scores.max(dim=-1)
+        best_values.append(values)
+        best_indices.append(indices)
+
+    return torch.cat(best_values, dim=1), torch.cat(best_indices, dim=1)
+
+
 def bipartite_soft_matching_random2d(
     metric: torch.Tensor,
     width: int,
@@ -65,7 +110,7 @@ def bipartite_soft_matching_random2d(
     if metric.ndim != 3:
         raise ValueError("Token merging expects a [batch, tokens, channels] tensor.")
 
-    batch, token_count, channels = metric.shape
+    batch, token_count, _ = metric.shape
     width, height = int(width), int(height)
     stride_x, stride_y = int(stride_x), int(stride_y)
     merge_count = int(tokens_to_merge)
@@ -139,9 +184,9 @@ def bipartite_soft_matching_random2d(
             metric, p=2.0, dim=-1, eps=1e-6,
         )
         source_metric, destination_metric = split(normalized_metric)
-        similarity = source_metric @ destination_metric.transpose(-1, -2)
-
-        best_similarity, best_destination = similarity.max(dim=-1)
+        best_similarity, best_destination = _best_matches(
+            source_metric, destination_metric,
+        )
         edge_order = best_similarity.argsort(dim=-1, descending=True).unsqueeze(-1)
         unmerged_indices = edge_order[..., merge_count:, :]
         merged_source_indices = edge_order[..., :merge_count, :]
