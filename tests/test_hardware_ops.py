@@ -220,3 +220,21 @@ def test_torch_memory_probe_continues_when_cuda_api_raises(monkeypatch):
     assert free == 4096
     assert total == 8192
     assert source == "psutil system RAM"
+
+
+def test_comfy_memory_api_falls_back_to_torch_when_memory_methods_are_missing(monkeypatch):
+    import sys
+    import types
+
+    comfy_package = types.ModuleType("comfy")
+    comfy_package.__path__ = []
+    mm = types.ModuleType("comfy.model_management")
+    mm.get_torch_device = lambda: "cuda:0"
+    mm.get_torch_device_name = lambda device: "NVIDIA Test GPU"
+    comfy_package.model_management = mm
+    monkeypatch.setitem(sys.modules, "comfy", comfy_package)
+    monkeypatch.setitem(sys.modules, "comfy.model_management", mm)
+    fallback = ("cuda:1", "Fallback GPU", 2048, 4096, "torch.cuda")
+    monkeypatch.setattr(hardware_ops, "_memory_from_torch", lambda: fallback)
+
+    assert hardware_ops._memory_from_comfy() == fallback
