@@ -406,9 +406,9 @@ def apply_attention_patch(
         raise TypeError("MODEL transformer_options must be a dictionary.")
     previous = transformer_options.get("optimized_attention_override")
     info = None
-    try:
+    if __package__:
         from .gpu_ops import device_snapshot
-    except ImportError:  # pragma: no cover
+    else:  # pragma: no cover - direct local test import
         from gpu_ops import device_snapshot
     info = device_snapshot()
     override = build_attention_override(
