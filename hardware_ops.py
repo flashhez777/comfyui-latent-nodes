@@ -42,13 +42,17 @@ def _memory_from_comfy() -> tuple[str, str, int | None, int | None, str]:
 
 
 def _memory_from_torch() -> tuple[str, str, int | None, int | None, str]:
-    if torch.cuda.is_available():
-        try:
-            index = torch.cuda.current_device()
-            free, total = torch.cuda.mem_get_info(index)
-            return f"cuda:{index}", torch.cuda.get_device_name(index), int(free), int(total), "torch.cuda"
-        except Exception:
-            pass
+    cuda_api = getattr(torch, "cuda", None)
+    is_cuda_available = getattr(cuda_api, "is_available", None)
+    try:
+        if callable(is_cuda_available) and is_cuda_available():
+            index = cuda_api.current_device()
+            free, total = cuda_api.mem_get_info(index)
+            return f"cuda:{index}", cuda_api.get_device_name(index), int(free), int(total), "torch.cuda"
+    except Exception:
+        # A partial or mismatched vendor Torch build must not prevent CPU/MPS
+        # and other backend probes from being considered.
+        pass
     for backend_name in ("musa", "mlu", "npu"):
         backend = getattr(torch, backend_name, None)
         try:
