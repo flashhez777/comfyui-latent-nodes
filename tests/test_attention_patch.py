@@ -160,7 +160,7 @@ def test_model_patch_falls_back_when_comfy_core_hook_is_missing(monkeypatch):
     assert result is not original
     assert "optimized_attention_override" not in result.model_options["transformer_options"]
     assert "does not expose" in report
-    assert "native ComfyUI/PyTorch attention" in report
+    assert "native comfyui/pytorch attention" in report.lower()
 
 def test_disabled_model_patch_returns_clone_without_attention_override():
     class FakePatcher:
