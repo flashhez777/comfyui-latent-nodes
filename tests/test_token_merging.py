@@ -175,3 +175,19 @@ def test_zero_similarity_vectors_do_not_create_nan_values():
 
     restored = unmerge(merge(metric))
     assert torch.isfinite(restored).all()
+
+
+def test_best_match_chunking_matches_dense_similarity_result():
+    from token_merging import _best_matches
+
+    source = torch.randn(2, 31, 16)
+    destination = torch.randn(2, 13, 16)
+    dense_values, dense_indices = (
+        source @ destination.transpose(-1, -2)
+    ).max(dim=-1)
+    chunked_values, chunked_indices = _best_matches(
+        source, destination, max_score_elements=104,
+    )
+
+    assert torch.equal(chunked_values, dense_values)
+    assert torch.equal(chunked_indices, dense_indices)
