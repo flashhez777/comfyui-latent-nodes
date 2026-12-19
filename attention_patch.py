@@ -306,9 +306,9 @@ def build_attention_override(
 ):
     minimum, maximum = validate_width_range(minimum_head_width, maximum_head_width)
     if info is None:
-        try:
+        if __package__:
             from .gpu_ops import device_snapshot
-        except ImportError:  # pragma: no cover
+        else:  # pragma: no cover - direct local test import
             from gpu_ops import device_snapshot
         info = device_snapshot()
 
