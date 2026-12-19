@@ -13,12 +13,14 @@ from typing import Optional
 import numpy as np
 import torch
 
-try:
+if __package__:
+    from .comfy_compat import create_progress_bar
     from .dlss5nr import common
     from .dlss5nr.common import DLSS5Error
     from .dlss5nr.decoder import ChunkedVideoReader, build_source
     from .dlss5nr.motion import TemporalGuideGenerator, sample_u8
-except ImportError:  # pragma: no cover - direct local test import
+else:  # pragma: no cover - direct local test import
+    from comfy_compat import create_progress_bar
     from dlss5nr import common
     from dlss5nr.common import DLSS5Error
     from dlss5nr.decoder import ChunkedVideoReader, build_source
@@ -41,12 +43,18 @@ _SCALE_KEY = {"1x": 1.0, "1.5x": 1.5, "1.724x": 1.724, "2x": 2.0, "3x": 3.0}
 
 def _load_backend(name: str):
     if name == "windows-bridge":
-        from .dlss5nr import windows_backend
+        if __package__:
+            from .dlss5nr import windows_backend
+        else:  # pragma: no cover
+            from dlss5nr import windows_backend
 
         if not windows_backend.supported():
             raise DLSS5Error("The windows-bridge backend requires Windows 10/11 x64.")
         return windows_backend
-    from .dlss5nr import linux_backend
+    if __package__:
+        from .dlss5nr import linux_backend
+    else:  # pragma: no cover
+        from dlss5nr import linux_backend
 
     if platform.system() == "Windows":
         raise DLSS5Error(
@@ -234,17 +242,12 @@ def _frame_source(images: torch.Tensor, params: dict):
 
 
 def _progress_callback():
-    try:
-        from comfy.utils import ProgressBar
+    bar = create_progress_bar(100)
 
-        bar = ProgressBar(100)
+    def callback(current: int, frames_total: int) -> None:
+        bar.update_absolute(int(100 * current / max(1, frames_total)))
 
-        def callback(current: int, frames_total: int) -> None:
-            bar.update_absolute(int(100 * current / max(1, frames_total)))
-
-        return callback
-    except Exception:
-        return None
+    return callback
 
 
 class RH_DLSS5Enhance:
@@ -576,7 +579,7 @@ class RH_DLSS5FrameInterpolation:
 
         if image is not None:
             src_fps = as_fps(kwargs.get("images_fps", 24.0))
-            bar = ProgressBar(100)
+            bar = create_progress_bar(100)
             result, out_fps, note = interpolate_frames(
                 image, src_fps, multiplier, motion_mode, threshold, runtime_dir, wine_prefix,
                 progress_callback=lambda done, total: bar.update_absolute(100 * done // max(1, total)),
@@ -612,7 +615,7 @@ class RH_DLSS5FrameInterpolation:
                 # audio=None + source_video=video: StreamEncoder 从源文件流拷贝音轨
                 encoder = StreamEncoder(width, height, out_fps, audio,
                                         video if (audio_input is None and keep_audio) else None)
-                bar = ProgressBar(100)
+                bar = create_progress_bar(100)
                 try:
                     out_fps, note = interpolate_stream_from_source(
                         source, total_in, width, height, src_fps, multiplier,
@@ -683,7 +686,7 @@ class RH_DLSS5FrameInterpolation:
                 # the source file, or its audio track leaks into the output.
                 encoder = StreamEncoder(width, height, out_fps, audio,
                                         video if (audio_input is None and keep_audio) else None)
-                bar = ProgressBar(100)
+                bar = create_progress_bar(100)
                 try:
                     out_fps, note = interpolate_stream(
                         rgb, src_fps, multiplier, motion_mode, threshold, runtime_dir, wine_prefix,
