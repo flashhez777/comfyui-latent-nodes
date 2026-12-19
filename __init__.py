@@ -1,8 +1,8 @@
 """Flash ComfyUI Latent Nodes."""
 
-try:
+if __package__:
     from .nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
-except ImportError:  # Allows pytest to import this folder when its name contains hyphens.
+else:  # pragma: no cover - direct local test import
     from nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 
 WEB_DIRECTORY = None

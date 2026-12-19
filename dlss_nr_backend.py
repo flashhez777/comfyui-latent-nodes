@@ -22,12 +22,10 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-try:
+if __package__:
     from .hardware_ops import hardware_info
-except ImportError:  # pragma: no cover
+else:  # pragma: no cover - direct local test import
     from hardware_ops import hardware_info
-
-
 def _discover_config() -> Path | None:
     env_path = os.environ.get("FLASH_DLSSNR_CONFIG")
     candidates: list[Path] = []

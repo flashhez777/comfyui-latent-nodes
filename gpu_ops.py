@@ -13,9 +13,9 @@ from typing import Any
 
 import torch
 
-try:
+if __package__:
     from .hardware_ops import hardware_info
-except ImportError:  # pragma: no cover
+else:  # pragma: no cover - direct local test import
     from hardware_ops import hardware_info
 
 
@@ -40,7 +40,7 @@ def _optional_package_status() -> dict[str, bool]:
 
 def _bf16_support(backend: str) -> bool:
     if backend == "cuda":
-        return _safe_bool(getattr(torch.cuda, "is_bf16_supported", None))
+        return _safe_bool(getattr(getattr(torch, "cuda", None), "is_bf16_supported", None))
     if backend == "musa":
         return _safe_bool(getattr(getattr(torch, "musa", None), "is_bf16_supported", None))
     if backend == "mlu":
@@ -84,7 +84,9 @@ def device_snapshot() -> dict[str, Any]:
         runtime_version = getattr(getattr(torch, "version", None), backend, None)
     elif backend == "mps":
         runtime = "Apple Metal (MPS)"
-        device_count = 1 if _safe_bool(getattr(torch.backends.mps, "is_available", None)) else 0
+        backends = getattr(torch, "backends", None)
+        mps_api = getattr(backends, "mps", None)
+        device_count = 1 if _safe_bool(getattr(mps_api, "is_available", None)) else 0
     else:
         device_count = 0
 
@@ -94,7 +96,7 @@ def device_snapshot() -> dict[str, Any]:
         "device_count": device_count,
         "compute_capability": compute_capability,
         "bf16_supported": _bf16_support(backend),
-        "torch_version": str(torch.__version__),
+        "torch_version": str(getattr(torch, "__version__", "unknown")),
         "python_version": platform.python_version(),
         "system": platform.system(),
     })

@@ -9,39 +9,53 @@ from typing import Any
 
 import torch
 
+if __package__:
+    from .comfy_compat import query_comfy_memory, runtime_versions
+else:  # pragma: no cover - direct local test import
+    from comfy_compat import query_comfy_memory, runtime_versions
+
+
+def _first_memory_value(value: Any) -> int | None:
+    if isinstance(value, (tuple, list)):
+        value = value[0] if value else None
+    return None if value is None else int(value)
+
 
 def _memory_from_comfy() -> tuple[str, str, int | None, int | None, str]:
     try:
         import comfy.model_management as mm
-        device = mm.get_torch_device()
-        name = mm.get_torch_device_name(device)
-        free_result = mm.get_free_memory(device, torch_free_too=True)
-        total_result = mm.get_total_memory(device, torch_total_too=True)
-        if isinstance(free_result, (tuple, list)):
-            # ComfyUI returns total usable free memory first (device free plus
-            # reusable allocator cache), and allocator-internal free second.
-            free = int(free_result[0]) if free_result and free_result[0] is not None else None
-        else:
-            free = int(free_result)
-        if isinstance(total_result, (tuple, list)):
-            # ComfyUI returns physical total memory first and allocator-reserved
-            # memory second; use the physical device total for the safety margin.
-            total = int(total_result[0]) if total_result and total_result[0] is not None else None
-        else:
-            total = int(total_result)
+        get_device = getattr(mm, "get_torch_device", None)
+        if not callable(get_device):
+            return _memory_from_torch()
+        device = get_device()
+        get_name = getattr(mm, "get_torch_device_name", None)
+        name = get_name(device) if callable(get_name) else str(device)
+        memory = query_comfy_memory(device)
+        if memory is None:
+            fallback = _memory_from_torch()
+            if fallback[2] is not None or fallback[3] is not None:
+                return fallback
+            return str(device), str(name), None, None, "ComfyUI device; memory API unavailable"
+        free_result, total_result = memory
+        free = _first_memory_value(free_result)
+        total = _first_memory_value(total_result)
         return str(device), str(name), free, total, "ComfyUI model_management"
     except Exception:
         return _memory_from_torch()
 
 
 def _memory_from_torch() -> tuple[str, str, int | None, int | None, str]:
-    if torch.cuda.is_available():
-        try:
-            index = torch.cuda.current_device()
-            free, total = torch.cuda.mem_get_info(index)
-            return f"cuda:{index}", torch.cuda.get_device_name(index), int(free), int(total), "torch.cuda"
-        except Exception:
-            pass
+    cuda_api = getattr(torch, "cuda", None)
+    is_cuda_available = getattr(cuda_api, "is_available", None)
+    try:
+        if callable(is_cuda_available) and is_cuda_available():
+            index = cuda_api.current_device()
+            free, total = cuda_api.mem_get_info(index)
+            return f"cuda:{index}", cuda_api.get_device_name(index), int(free), int(total), "torch.cuda"
+    except Exception:
+        # A partial or mismatched vendor Torch build must not prevent CPU/MPS
+        # and other backend probes from being considered.
+        pass
     for backend_name in ("musa", "mlu", "npu"):
         backend = getattr(torch, backend_name, None)
         try:
@@ -56,7 +70,10 @@ def _memory_from_torch() -> tuple[str, str, int | None, int | None, str]:
         except Exception:
             continue
     try:
-        if torch.backends.mps.is_available():
+        backends = getattr(torch, "backends", None)
+        mps = getattr(backends, "mps", None)
+        is_available = getattr(mps, "is_available", None)
+        if callable(is_available) and is_available():
             import psutil
             mem = psutil.virtual_memory()
             return "mps", "Apple Metal (MPS)", int(mem.available), int(mem.total), "psutil unified memory"
@@ -88,6 +105,7 @@ def hardware_info() -> dict[str, Any]:
     is_rtx50 = vendor == "NVIDIA" and ("RTX 50" in name_upper or "RTX 5090" in name_upper
                                       or "RTX 5080" in name_upper or "RTX 5070" in name_upper
                                       or "RTX 5060" in name_upper)
+    versions = runtime_versions()
     return {
         "device": device,
         "name": name,
@@ -99,6 +117,7 @@ def hardware_info() -> dict[str, Any]:
         "is_nvidia_rtx50": bool(is_rtx50),
         "system": platform.system(),
         "python_bits": 64 if sys_maxsize_bits() == 64 else 32,
+        **versions,
     }
 
 

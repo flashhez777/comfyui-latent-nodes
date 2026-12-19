@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-try:  # ComfyUI imports custom nodes as packages; this fallback helps local tests.
+if __package__:
     from .latent_ops import (
         add_latent_noise,
         blend_latents,
@@ -13,7 +13,7 @@ try:  # ComfyUI imports custom nodes as packages; this fallback helps local test
         scale_latent,
         sharpen_latent,
     )
-except ImportError:  # pragma: no cover - used when nodes.py is imported directly
+else:  # pragma: no cover - direct local test import
     from latent_ops import (
         add_latent_noise,
         blend_latents,
@@ -264,12 +264,12 @@ NODE_DISPLAY_NAME_MAPPINGS = {
 
 
 # Keep the original latent nodes and expose the model-agnostic neural-rendering suite.
-try:
+if __package__:
     from .neural_render_nodes import (
         NODE_CLASS_MAPPINGS as NEURAL_RENDER_NODE_CLASS_MAPPINGS,
         NODE_DISPLAY_NAME_MAPPINGS as NEURAL_RENDER_DISPLAY_NAME_MAPPINGS,
     )
-except ImportError:  # pragma: no cover - direct local test import
+else:  # pragma: no cover - direct local test import
     from neural_render_nodes import (
         NODE_CLASS_MAPPINGS as NEURAL_RENDER_NODE_CLASS_MAPPINGS,
         NODE_DISPLAY_NAME_MAPPINGS as NEURAL_RENDER_DISPLAY_NAME_MAPPINGS,
@@ -280,12 +280,12 @@ NODE_DISPLAY_NAME_MAPPINGS.update(NEURAL_RENDER_DISPLAY_NAME_MAPPINGS)
 
 
 # Register hardware-aware model, NVIDIA DLSS-NR and temporal video nodes.
-try:
+if __package__:
     from .advanced_nodes import (
         NODE_CLASS_MAPPINGS as ADVANCED_NODE_CLASS_MAPPINGS,
         NODE_DISPLAY_NAME_MAPPINGS as ADVANCED_NODE_DISPLAY_NAME_MAPPINGS,
     )
-except ImportError:  # pragma: no cover - direct local test import
+else:  # pragma: no cover - direct local test import
     from advanced_nodes import (
         NODE_CLASS_MAPPINGS as ADVANCED_NODE_CLASS_MAPPINGS,
         NODE_DISPLAY_NAME_MAPPINGS as ADVANCED_NODE_DISPLAY_NAME_MAPPINGS,
@@ -296,12 +296,12 @@ NODE_DISPLAY_NAME_MAPPINGS.update(ADVANCED_NODE_DISPLAY_NAME_MAPPINGS)
 
 
 # Cross-vendor hardware optimization and diagnostics nodes.
-try:
+if __package__:
     from .optimizer_nodes import (
         NODE_CLASS_MAPPINGS as OPTIMIZER_NODE_CLASS_MAPPINGS,
         NODE_DISPLAY_NAME_MAPPINGS as OPTIMIZER_DISPLAY_NAME_MAPPINGS,
     )
-except ImportError:  # pragma: no cover
+else:  # pragma: no cover - direct local test import
     from optimizer_nodes import (
         NODE_CLASS_MAPPINGS as OPTIMIZER_NODE_CLASS_MAPPINGS,
         NODE_DISPLAY_NAME_MAPPINGS as OPTIMIZER_DISPLAY_NAME_MAPPINGS,
@@ -313,14 +313,14 @@ NODE_DISPLAY_NAME_MAPPINGS.update(OPTIMIZER_DISPLAY_NAME_MAPPINGS)
 
 # MIT-licensed RH-RunningHub DLSS5 NGX integration. Both the original RH node
 # IDs and Flash aliases are registered so existing RH-style workflows can migrate.
-try:
+if __package__:
     from .dlss5_nodes import (
         RH_DLSS5Enhance,
         RH_DLSS5FrameInterpolation,
         NODE_CLASS_MAPPINGS as DLSS5_NODE_CLASS_MAPPINGS,
         NODE_DISPLAY_NAME_MAPPINGS as DLSS5_DISPLAY_NAME_MAPPINGS,
     )
-except ImportError:  # pragma: no cover
+else:  # pragma: no cover - direct local test import
     from dlss5_nodes import (
         RH_DLSS5Enhance,
         RH_DLSS5FrameInterpolation,
@@ -337,12 +337,12 @@ NODE_DISPLAY_NAME_MAPPINGS["FlashDLSS5FrameInterpolation"] = "Flash DLSS5 Frame 
 
 
 # Classical motion-compensated fallback for non-NVIDIA and older devices.
-try:
+if __package__:
     from .optical_flow_nodes import (
         NODE_CLASS_MAPPINGS as OPTICAL_FLOW_NODE_CLASS_MAPPINGS,
         NODE_DISPLAY_NAME_MAPPINGS as OPTICAL_FLOW_DISPLAY_NAME_MAPPINGS,
     )
-except ImportError:  # pragma: no cover
+else:  # pragma: no cover - direct local test import
     from optical_flow_nodes import (
         NODE_CLASS_MAPPINGS as OPTICAL_FLOW_NODE_CLASS_MAPPINGS,
         NODE_DISPLAY_NAME_MAPPINGS as OPTICAL_FLOW_DISPLAY_NAME_MAPPINGS,
@@ -353,7 +353,7 @@ NODE_DISPLAY_NAME_MAPPINGS.update(OPTICAL_FLOW_DISPLAY_NAME_MAPPINGS)
 
 
 # Target-resolution latent rescaler and generic wildcard connector.
-try:
+if __package__:
     from .latent_rescale_node import (
         NODE_CLASS_MAPPINGS as LATENT_RESCALE_NODE_CLASS_MAPPINGS,
         NODE_DISPLAY_NAME_MAPPINGS as LATENT_RESCALE_DISPLAY_NAME_MAPPINGS,
@@ -362,7 +362,7 @@ try:
         NODE_CLASS_MAPPINGS as UNIVERSAL_NODE_CLASS_MAPPINGS,
         NODE_DISPLAY_NAME_MAPPINGS as UNIVERSAL_DISPLAY_NAME_MAPPINGS,
     )
-except ImportError:  # pragma: no cover
+else:  # pragma: no cover - direct local test import
     from latent_rescale_node import (
         NODE_CLASS_MAPPINGS as LATENT_RESCALE_NODE_CLASS_MAPPINGS,
         NODE_DISPLAY_NAME_MAPPINGS as LATENT_RESCALE_DISPLAY_NAME_MAPPINGS,

@@ -83,6 +83,19 @@ def test_temporal_mask_can_protect_regions():
     assert torch.equal(out, frames)
 
 
+def test_single_tile_split_avoids_redundant_concatenation(monkeypatch):
+    def unexpected_cat(*args, **kwargs):
+        raise AssertionError("single-tile path must not concatenate a one-element list")
+
+    monkeypatch.setattr(torch, "cat", unexpected_cat)
+    source = torch.rand(1, 64, 64, 3)
+    tiles, layout = split_image_tiles(source, tile_size=128, overlap=0)
+
+    assert tiles.shape == (1, 128, 128, 3)
+    assert layout["positions"] == [(0, 0, 0, 64, 64)]
+    assert torch.equal(tiles[:, :64, :64], source)
+
+
 def test_tile_split_merge_roundtrip_without_processing():
     source = torch.rand(2, 700, 910, 3)
     tiles, layout = split_image_tiles(source, tile_size=256, overlap=32)

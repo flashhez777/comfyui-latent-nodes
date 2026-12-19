@@ -294,7 +294,9 @@ def split_image_tiles(image: torch.Tensor, *, tile_size: int = 512, overlap: int
         "channels": channels, "tile_size": tile_size, "overlap": overlap,
         "positions": positions,
     }
-    return _to_nhwc(torch.cat(tiles, dim=0)), layout
+    # Avoid allocating and copying a new batch for the common single-tile case.
+    tile_batch = tiles[0] if len(tiles) == 1 else torch.cat(tiles, dim=0)
+    return _to_nhwc(tile_batch), layout
 
 
 def merge_image_tiles(tiles: torch.Tensor, layout: Mapping[str, Any]) -> torch.Tensor:

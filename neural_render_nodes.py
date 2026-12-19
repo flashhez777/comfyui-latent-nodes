@@ -6,7 +6,7 @@ They do not load or claim to implement NVIDIA DLSS 5.
 """
 from __future__ import annotations
 
-try:
+if __package__:
     from .neural_render_ops import (
         composite_neural_render,
         merge_image_tiles,
@@ -14,7 +14,7 @@ try:
         split_image_tiles,
         temporal_stabilize,
     )
-except ImportError:  # pragma: no cover - direct local test import
+else:  # pragma: no cover - direct local test import
     from neural_render_ops import (
         composite_neural_render,
         merge_image_tiles,
@@ -22,8 +22,6 @@ except ImportError:  # pragma: no cover - direct local test import
         split_image_tiles,
         temporal_stabilize,
     )
-
-
 class FlashNeuralRenderPrep:
     """Prepare aligned scene guides and a source-preserving render context."""
 

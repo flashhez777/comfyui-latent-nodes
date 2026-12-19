@@ -1,12 +1,10 @@
 """Target-resolution rescale node for ComfyUI image and video latents."""
 from __future__ import annotations
 
-try:
+if __package__:
     from .latent_ops import rescale_latent, resolve_vae_spatial_scale
-except ImportError:  # pragma: no cover
+else:  # pragma: no cover - direct local test import
     from latent_ops import rescale_latent, resolve_vae_spatial_scale
-
-
 class FlashLatentRescale:
     """Rescale LATENT to target pixel dimensions while preserving aspect ratio."""
 

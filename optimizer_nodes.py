@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 
-try:
+if __package__:
     from .gpu_ops import (
         attention_capabilities,
         device_snapshot,
@@ -11,7 +11,7 @@ try:
         reclaim_runtime_memory,
     )
     from .attention_patch import apply_attention_patch
-except ImportError:  # pragma: no cover
+else:  # pragma: no cover - direct local test import
     from gpu_ops import (
         attention_capabilities,
         device_snapshot,
@@ -20,8 +20,6 @@ except ImportError:  # pragma: no cover
         reclaim_runtime_memory,
     )
     from attention_patch import apply_attention_patch
-
-
 class FlashGPUOptimizationAdvisor:
     """Inspect the active backend and provide model-safe optimization guidance."""
 
