@@ -186,3 +186,37 @@ def test_visual_token_budget_never_exceeds_a_positive_cap(
     assert 1 <= result["recommended_frames"] <= frames
     assert 1 <= result["recommended_width"] <= width
     assert 1 <= result["recommended_height"] <= height
+
+
+def test_torch_memory_probe_continues_when_cuda_api_raises(monkeypatch):
+    import sys
+    import types
+
+    class BrokenCuda:
+        @staticmethod
+        def is_available():
+            raise RuntimeError("CUDA runtime is unavailable")
+
+    monkeypatch.setattr(hardware_ops.torch, "cuda", BrokenCuda(), raising=False)
+    monkeypatch.setattr(hardware_ops.platform, "processor", lambda: "Test CPU")
+    monkeypatch.setitem(
+        sys.modules,
+        "psutil",
+        types.SimpleNamespace(
+            virtual_memory=lambda: types.SimpleNamespace(available=4096, total=8192)
+        ),
+    )
+    monkeypatch.setattr(
+        hardware_ops.torch,
+        "backends",
+        types.SimpleNamespace(mps=types.SimpleNamespace(is_available=lambda: False)),
+        raising=False,
+    )
+
+    device, name, free, total, source = hardware_ops._memory_from_torch()
+
+    assert device == "cpu"
+    assert name == "Test CPU"
+    assert free == 4096
+    assert total == 8192
+    assert source == "psutil system RAM"
