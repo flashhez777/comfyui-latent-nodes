@@ -1,6 +1,6 @@
 # Flash ComfyUI Latent & Neural Rendering Nodes
 
-A ComfyUI custom-node suite for latent manipulation, NVIDIA NGX/DLSS5 image and video processing, cross-vendor GPU optimization, SageAttention/Triton attention dispatch, temporal reconstruction, and VRAM planning. Portable inference and fallback paths use ComfyUI's own model-management, ModelPatcher and sampling APIs.
+A ComfyUI custom-node suite for latent manipulation, NVIDIA NGX/DLSS5 image and video processing, cross-vendor GPU optimization, SageAttention/Triton attention dispatch, deterministic ToMe-style token merging, temporal reconstruction, and VRAM planning. Portable inference and fallback paths use ComfyUI's own model-management, ModelPatcher and sampling APIs.
 
 ## Hardware scope and DLSS5 distinction
 
@@ -56,6 +56,7 @@ The experimental auto node selects its VapourSynth bridge only after its strict 
 | **Flash GPU Optimization Advisor** | Report CUDA/ROCm/MPS/CPU runtime, precision hints, SDPA/optional package availability and conservative batch/window settings. |
 | **Flash Attention Diagnostics** | Inspect PyTorch SDPA and installed SageAttention, Triton, FlashAttention and xFormers packages without claiming they are active. |
 | **Flash Attention Optimizer Patch** | Clone a ComfyUI MODEL and attach a per-model Boolean-controlled SageAttention/Triton attention override with a configurable head-width range and PyTorch fallback. |
+| **Flash Token Merging (ToMeSD)** | Clone a ComfyUI MODEL and merge redundant 2D self-attention query tokens with deterministic bipartite matching; expose merge ratio, minimum sequence length and independent seed. |
 | **Flash Memory Reclaimer** | Collect unused Python objects and optionally clear the active PyTorch allocator cache. |
 | **Flash Universal Connector (Any Type)** | Forward arbitrary ComfyUI socket payloads unchanged through a wildcard socket; it does not convert data types. |
 | **Flash Optical Flow Frame Interpolator** | Device-independent CPU OpenCV DIS/Farneback motion interpolation, with native-precision linear blending when flow is unavailable or a scene cut occurs. |
@@ -67,7 +68,7 @@ The experimental auto node selects its VapourSynth bridge only after its strict 
 | **Flash Render Tile Split** | Divide images into overlapping, edge-padded tiles that can be sent through an image model in smaller batches. |
 | **Flash Render Tile Merge** | Feather and merge processed tiles; supports uniform-resolution upscaling. |
 
-There are 31 registered node IDs, including compatibility aliases for the RH DLSS5 nodes. The original latent, neural-render and token-limiter nodes remain available.
+There are 32 registered node IDs, including compatibility aliases for the RH DLSS5 nodes. The original latent, neural-render and token-limiter nodes remain available.
 
 ## Real NVIDIA DLSS-NR setup
 
