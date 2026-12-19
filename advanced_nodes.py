@@ -4,22 +4,32 @@ from __future__ import annotations
 import math
 import torch
 
-try:
+if __package__:
+    from .comfy_compat import (
+        apply_controlnet as _apply_controlnet,
+        decode_vae,
+        encode_vae,
+        run_common_ksampler,
+        sampler_options,
+    )
     from .hardware_ops import hardware_info, plan_vram_budget, plan_visual_token_budget
     from .temporal_ops import temporal_reconstruct
     from .dlss_nr_backend import inspect_dlss_nr, run_dlss_nr
-except ImportError:  # pragma: no cover
+else:  # pragma: no cover - direct local test import
+    from comfy_compat import (
+        apply_controlnet as _apply_controlnet,
+        decode_vae,
+        encode_vae,
+        run_common_ksampler,
+        sampler_options,
+    )
     from hardware_ops import hardware_info, plan_vram_budget, plan_visual_token_budget
     from temporal_ops import temporal_reconstruct
     from dlss_nr_backend import inspect_dlss_nr, run_dlss_nr
 
 
 def _sampler_options():
-    try:
-        import comfy.samplers
-        return list(comfy.samplers.KSampler.SAMPLERS), list(comfy.samplers.KSampler.SCHEDULERS)
-    except Exception:
-        return ["euler"], ["normal"]
+    return sampler_options()
 
 
 def _unwrap_ksampler_result(value):
@@ -47,10 +57,6 @@ def _comfy_image_inference(
         )
     if not isinstance(image, torch.Tensor) or image.ndim != 4 or image.shape[-1] != 3:
         raise ValueError("image must be a ComfyUI RGB IMAGE [B,H,W,3].")
-    import nodes as comfy_nodes
-    if not hasattr(comfy_nodes, "common_ksampler"):
-        raise RuntimeError("This ComfyUI build does not expose nodes.common_ksampler.")
-
     batch, height, width, _ = image.shape
     # The planner subtracts a safety reserve and recommends a conservative
     # micro-batch. KSampler still performs ComfyUI's own model placement/offload.
@@ -84,15 +90,20 @@ def _comfy_image_inference(
         use_tiled_vae = False
 
     outputs = []
+    all_encode_tiled = True
+    all_decode_tiled = True
     for batch_start in range(0, batch, batch_limit):
         batch_end = min(batch, batch_start + batch_limit)
         image_part = image[batch_start:batch_end]
-        if use_tiled_vae:
-            encoded = vae.encode_tiled(
-                image_part, tile_x=tile_size, tile_y=tile_size, overlap=tile_overlap
-            )
-        else:
-            encoded = vae.encode(image_part)
+        encoded, encode_tiled_used = encode_vae(
+            vae,
+            image_part,
+            tiled=use_tiled_vae,
+            tile_x=tile_size,
+            tile_y=tile_size,
+            overlap=tile_overlap,
+        )
+        all_encode_tiled = all_encode_tiled and encode_tiled_used
         if not isinstance(encoded, torch.Tensor):
             raise TypeError("VAE encoder must return a latent tensor.")
         latent = {"samples": encoded}
@@ -105,39 +116,44 @@ def _comfy_image_inference(
         if control_net is not None:
             if control_part is None:
                 raise ValueError("Connect control_image (for example depth_guide) with control_net.")
-            if not hasattr(comfy_nodes, "ControlNetApplyAdvanced"):
-                raise RuntimeError("This ComfyUI build does not expose ControlNetApplyAdvanced.")
-            positive_part, negative_part = comfy_nodes.ControlNetApplyAdvanced().apply_controlnet(
-                positive_part, negative_part, control_net, control_part,
-                float(control_strength), float(control_start), float(control_end),
+            positive_part, negative_part = _apply_controlnet(
+                positive_part,
+                negative_part,
+                control_net,
+                control_part,
+                float(control_strength),
+                float(control_start),
+                float(control_end),
+                vae=vae,
             )
-        sampled = _unwrap_ksampler_result(comfy_nodes.common_ksampler(
+        sampled = _unwrap_ksampler_result(run_common_ksampler(
             model, int(seed + batch_start), int(steps), float(cfg), sampler_name, scheduler,
             positive_part, negative_part, latent, denoise=float(denoise),
         ))
-        if use_tiled_vae:
-            decoded = vae.decode_tiled(
-                sampled["samples"],
-                tile_x=max(1, tile_size // max(1, decode_compression)),
-                tile_y=max(1, tile_size // max(1, decode_compression)),
-                overlap=max(0, tile_overlap // max(1, decode_compression)),
-            )
-        else:
-            decoded = vae.decode(sampled["samples"])
+        decoded, decode_tiled_used = decode_vae(
+            vae,
+            sampled["samples"],
+            tiled=use_tiled_vae,
+            tile_x=max(1, tile_size // max(1, decode_compression)),
+            tile_y=max(1, tile_size // max(1, decode_compression)),
+            overlap=max(0, tile_overlap // max(1, decode_compression)),
+        )
+        all_decode_tiled = all_decode_tiled and decode_tiled_used
         if not isinstance(decoded, torch.Tensor) or decoded.ndim != 4 or decoded.shape[-1] != 3:
             raise RuntimeError("VAE decoder did not return a ComfyUI RGB IMAGE.")
         outputs.append(decoded)
 
     output = torch.cat(outputs, dim=0) if len(outputs) > 1 else outputs[0]
+    tiled_used = use_tiled_vae and all_encode_tiled and all_decode_tiled
     report = (
         f"Automatic memory plan: {batch_limit} image(s) per sampler pass; "
-        f"VAE tiling={'enabled' if use_tiled_vae else 'disabled'}; "
+        f"VAE tiling={'enabled' if tiled_used else 'disabled'}; "
         f"tile={tile_size}, overlap={tile_overlap}; "
         f"device={plan['name']} ({plan['device']}).\n"
         + plan["report"]
     )
-    if vae_tiling == "Enabled" and not has_tiled_vae:
-        report += "\nThe connected VAE does not expose tiled methods; its own ComfyUI fallback was used."
+    if vae_tiling == "Enabled" and not tiled_used:
+        report += "\nThe VAE tiled API was unavailable or incompatible; standard VAE encode/decode was used."
     return output, report
 
 class FlashAutoVRAMManager:
@@ -534,9 +550,6 @@ class FlashVideoDiffusionSampler:
         self, model, positive, negative, latent_image, seed, steps, cfg,
         sampler_name, scheduler, denoise, window_mode, window_frames, overlap_frames,
     ):
-        import nodes as comfy_nodes
-        if not hasattr(comfy_nodes, "common_ksampler"):
-            raise RuntimeError("This ComfyUI build does not expose nodes.common_ksampler.")
         if not isinstance(latent_image, dict) or not isinstance(latent_image.get("samples"), torch.Tensor):
             raise TypeError("latent_image must be a ComfyUI LATENT.")
         samples = latent_image["samples"]
@@ -555,7 +568,7 @@ class FlashVideoDiffusionSampler:
             window = min(frames, int(window_frames))
         overlap = min(int(overlap_frames), max(0, (window - 1) // 2))
         if window >= frames:
-            out = _unwrap_ksampler_result(comfy_nodes.common_ksampler(
+            out = _unwrap_ksampler_result(run_common_ksampler(
                 model, int(seed), int(steps), float(cfg), sampler_name, scheduler,
                 positive, negative, latent_image, denoise=float(denoise),
             ))
@@ -575,7 +588,7 @@ class FlashVideoDiffusionSampler:
             noise_mask = latent_image.get("noise_mask")
             if isinstance(noise_mask, torch.Tensor) and noise_mask.ndim == 5 and noise_mask.shape[2] > 1:
                 local["noise_mask"] = noise_mask[:, :, start:stop]
-            result = _unwrap_ksampler_result(comfy_nodes.common_ksampler(
+            result = _unwrap_ksampler_result(run_common_ksampler(
                 model, int(seed + index), int(steps), float(cfg), sampler_name, scheduler,
                 positive, negative, local, denoise=float(denoise),
             ))
