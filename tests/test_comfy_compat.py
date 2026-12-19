@@ -193,3 +193,29 @@ def test_decode_tiled_vae_uses_legacy_tile_size_signature():
 
     assert tiled is True
     assert torch.equal(result, latent + 40)
+
+
+def test_progress_adapter_uses_incremental_api_when_absolute_update_is_missing(monkeypatch):
+    class IncrementalBar:
+        def __init__(self, total):
+            self.total = total
+            self.updates = []
+
+        def update(self, amount=1):
+            self.updates.append(amount)
+
+    comfy_package = types.ModuleType("comfy")
+    comfy_package.__path__ = []
+    utils = types.ModuleType("comfy.utils")
+    utils.ProgressBar = IncrementalBar
+    comfy_package.utils = utils
+    monkeypatch.setitem(sys.modules, "comfy", comfy_package)
+    monkeypatch.setitem(sys.modules, "comfy.utils", utils)
+
+    bar = comfy_compat.create_progress_bar(100)
+    bar.update_absolute(45)
+    bar.update_absolute(70)
+    bar.update(5)
+
+    assert bar.current == 75
+    assert bar._progress_bar.updates == [45, 25, 5]
