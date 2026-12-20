@@ -143,3 +143,15 @@ def test_temporal_stabilize_uses_supported_compute_dtype_and_preserves_fp16():
     assert result.device == frames.device
     assert result.shape == frames.shape
     assert torch.isfinite(result).all()
+
+
+def test_neural_render_composite_preserves_fp16_cpu_output():
+    frame = torch.rand(1, 24, 24, 3, dtype=torch.float16)
+    context = prepare_neural_render(frame)[-1]
+    generated = torch.zeros_like(frame)
+    result = composite_neural_render(
+        context, generated, tone_intensity=1.0, structure_intensity=0.2
+    )
+    assert result.dtype == frame.dtype
+    assert result.device == frame.device
+    assert torch.isfinite(result).all()
