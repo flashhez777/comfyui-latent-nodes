@@ -279,7 +279,7 @@ class FlashChunkSizeTuner:
                 "ram_limit_percent": ("FLOAT", {"default": 50.0, "min": 0.0, "max": 100.0, "step": 1.0}),
                 "vram_limit_percent": ("FLOAT", {"default": 50.0, "min": 0.0, "max": 100.0, "step": 1.0}),
                 "estimated_mb_per_frame": ("INT", {"default": 512, "min": 1, "max": 1048576}),
-                "minimum_chunk_size": ("INT", {"default": 1, "min": 1, "max": 512}),
+                "preferred_chunk_size": ("INT", {"default": 16, "min": 1, "max": 512}),
                 "maximum_chunk_size": ("INT", {"default": 32, "min": 1, "max": 512}),
                 "overlap_percent": ("FLOAT", {"default": 10.0, "min": 0.0, "max": 50.0, "step": 1.0}),
             }
@@ -302,7 +302,7 @@ class FlashChunkSizeTuner:
     def tune(
         self, width, height, frames, workload, reserve_mb, safety_margin,
         apply_memory_caps=True, ram_limit_percent=50.0, vram_limit_percent=50.0,
-        estimated_mb_per_frame=512, minimum_chunk_size=1,
+        estimated_mb_per_frame=512, preferred_chunk_size=16,
         maximum_chunk_size=32, overlap_percent=10.0,
     ):
         result = plan_chunk_size(
@@ -312,7 +312,7 @@ class FlashChunkSizeTuner:
             ram_limit_percent=ram_limit_percent,
             vram_limit_percent=vram_limit_percent,
             estimated_mb_per_frame=estimated_mb_per_frame,
-            minimum_chunk_size=minimum_chunk_size,
+            preferred_chunk_size=preferred_chunk_size,
             maximum_chunk_size=maximum_chunk_size,
             overlap_percent=overlap_percent,
         )
