@@ -4,7 +4,7 @@ from neural_render_nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 def test_neural_render_nodes_are_registered():
     expected = {
         "FlashNeuralRenderPrep", "FlashNeuralRenderComposite", "FlashTemporalStabilize",
-        "FlashRenderTileSplit", "FlashRenderTileMerge",
+        "FlashRenderTileSplit", "FlashRenderTileMerge", "FlashRenderTileShatter", "FlashRenderTileReassemble",
     }
     assert expected <= set(NODE_CLASS_MAPPINGS)
     for key in expected:
