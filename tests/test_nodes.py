@@ -68,7 +68,8 @@ def test_flash_token_merging_model_patch_is_registered():
     assert "FlashTokenMergingModel" in NODE_CLASS_MAPPINGS
     node = NODE_CLASS_MAPPINGS["FlashTokenMergingModel"]
     required = node.INPUT_TYPES()["required"]
-    assert {"model", "ratio", "minimum_tokens", "seed"} <= set(required)
+    assert {"model", "ratio", "minimum_tokens"} <= set(required)
+    assert "seed" not in required
     assert node.RETURN_TYPES == ("MODEL", "STRING")
 
 
