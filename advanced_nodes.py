@@ -325,7 +325,6 @@ class FlashNeuralRenderAuto:
             "required": {
                 "image": ("IMAGE",),
                 "backend": (["Auto (DLSS NR if supported)", "NVIDIA DLSS NR only", "ComfyUI model only"],),
-                "seed": ("INT", {"default": 0, "min": 0, "max": 0xffffffffffffffff}),
                 "steps": ("INT", {"default": 20, "min": 1, "max": 200}),
                 "cfg": ("FLOAT", {"default": 5.0, "min": 0.0, "max": 30.0, "step": 0.1}),
                 "sampler_name": (samplers,),
@@ -557,7 +556,6 @@ class FlashVideoDiffusionSampler:
                 "positive": ("CONDITIONING",),
                 "negative": ("CONDITIONING",),
                 "latent_image": ("LATENT",),
-                "seed": ("INT", {"default": 0, "min": 0, "max": 0xffffffffffffffff}),
                 "steps": ("INT", {"default": 20, "min": 1, "max": 200}),
                 "cfg": ("FLOAT", {"default": 5.0, "min": 0.0, "max": 30.0, "step": 0.1}),
                 "sampler_name": (samplers,),
