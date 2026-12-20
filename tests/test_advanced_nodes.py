@@ -280,3 +280,38 @@ def test_comfy_model_render_autogenerates_sampler_seed_without_seed_argument(mon
     assert torch.equal(result, image)
     assert calls[0]["seed"] == 123456789
     assert "automatically generated" in report.lower()
+
+
+
+def test_auto_vram_manager_exposes_50_percent_ram_and_77_percent_vram_overrides(monkeypatch):
+    required = advanced_nodes.FlashAutoVRAMManager.INPUT_TYPES()["required"]
+    assert required["apply_memory_caps"][0] == "BOOLEAN"
+    assert required["apply_memory_caps"][1]["default"] is True
+    assert required["ram_limit_percent"][1]["default"] == 50
+    assert required["vram_limit_percent"][1]["default"] == 77
+
+    calls = []
+    def plan(**kwargs):
+        calls.append(kwargs)
+        return {
+            "tile_size": 256, "tile_overlap": 32, "tile_batch": 1,
+            "video_window_frames": 4, "report": "memory plan",
+        }
+    monkeypatch.setattr(advanced_nodes, "plan_vram_budget", plan)
+    monkeypatch.setattr(advanced_nodes, "plan_visual_token_budget",
+        lambda **kwargs: {
+            "recommended_frames": 1, "estimated_tokens": 64,
+            "recommended_tokens": 64, "recommended_width": 64,
+            "recommended_height": 64, "report": "token plan",
+        })
+    result = advanced_nodes.FlashAutoVRAMManager().plan(
+        width=64, height=64, frames=1, workload="balanced", reserve_mb=512,
+        safety_margin=0.2, apply_memory_caps=True,
+        ram_limit_percent=50, vram_limit_percent=77,
+        max_visual_tokens=0, vae_scale=8, latent_patch_size=1,
+        token_policy="Preserve resolution",
+    )
+    assert calls[0]["apply_memory_caps"] is True
+    assert calls[0]["ram_limit_percent"] == 50
+    assert calls[0]["vram_limit_percent"] == 77
+    assert len(result) == 11
