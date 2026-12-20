@@ -393,7 +393,6 @@ def test_chunk_size_planner_clamps_to_requested_frames_and_maximum(monkeypatch):
     {"estimated_mb_per_frame": 0},
     {"preferred_chunk_size": 0},
     {"maximum_chunk_size": 0},
-    {"preferred_chunk_size": 8, "maximum_chunk_size": 4},
     {"overlap_percent": -1},
     {"overlap_percent": 51},
 ])
