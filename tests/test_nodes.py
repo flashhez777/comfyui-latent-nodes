@@ -2,7 +2,7 @@ from nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 
 
 def test_all_nodes_are_registered_with_display_names():
-    assert len(NODE_CLASS_MAPPINGS) == 38
+    assert len(NODE_CLASS_MAPPINGS) == 39
     assert set(NODE_CLASS_MAPPINGS) == set(NODE_DISPLAY_NAME_MAPPINGS)
 
 
@@ -119,3 +119,52 @@ def test_comfy_memory_diagnostics_is_registered():
     node = NODE_CLASS_MAPPINGS["FlashComfyMemoryDiagnostics"]
     assert node.RETURN_TYPES == ("STRING", "STRING")
     assert callable(getattr(node, node.FUNCTION))
+
+
+
+def test_latent_blend_uses_latent_named_inputs_without_legacy_samples_ports():
+    for node_id in ("FlashLatentBlend", "FlashLatentMaskedBlend"):
+        node = NODE_CLASS_MAPPINGS[node_id]
+        required = node.INPUT_TYPES()["required"]
+        assert required["latent_a"][0] == "LATENT"
+        assert required["latent_b"][0] == "LATENT"
+        assert "samples_a" not in required
+        assert "samples_b" not in required
+        assert "samples_c" not in required
+
+
+def test_universal_multi_connector_exposes_three_wildcard_passthrough_ports():
+    node = NODE_CLASS_MAPPINGS["FlashUniversalMultiConnector"]
+    optional = node.INPUT_TYPES()["optional"]
+    expected = {"value_a", "value_b", "value_c"}
+    assert set(optional) == expected
+    assert len(node.RETURN_TYPES) == 3
+    assert node.RETURN_NAMES == ("value_a", "value_b", "value_c")
+    for socket in optional.values():
+        assert socket[0] == "*"
+        assert not (socket[0] != "LATENT")
+    for socket_type in node.RETURN_TYPES:
+        assert socket_type == "*"
+        assert not (socket_type != "IMAGE")
+
+
+def test_universal_multi_connector_forwards_arbitrary_payloads_unchanged():
+    node = NODE_CLASS_MAPPINGS["FlashUniversalMultiConnector"]()
+    payload_a = {"custom_type": "graph", "data": [1, 2, 3]}
+    payload_b = object()
+    payload_c = ("opaque", 17)
+    assert node.forward(payload_a, payload_b, payload_c) == (
+        payload_a, payload_b, payload_c
+    )
+    result = node.forward(payload_a, payload_b, payload_c)
+    assert result[0] is payload_a
+    assert result[1] is payload_b
+    assert result[2] is payload_c
+
+
+def test_universal_multi_connector_allows_unconnected_optional_ports():
+    node = NODE_CLASS_MAPPINGS["FlashUniversalMultiConnector"]()
+    payload = object()
+    result = node.forward(value_b=payload)
+    assert result == (None, payload, None)
+    assert result[1] is payload
