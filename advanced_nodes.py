@@ -5,6 +5,11 @@ import math
 import torch
 
 if __package__:
+    from .execution_seed import fresh_execution_seed
+else:  # pragma: no cover - direct local test import
+    from execution_seed import fresh_execution_seed
+
+if __package__:
     from .comfy_compat import (
         apply_controlnet as _apply_controlnet,
         decode_vae,
@@ -259,7 +264,6 @@ class FlashComfyModelRender:
                 "vae": ("VAE",),
                 "positive": ("CONDITIONING",),
                 "negative": ("CONDITIONING",),
-                "seed": ("INT", {"default": 0, "min": 0, "max": 0xffffffffffffffff}),
                 "steps": ("INT", {"default": 20, "min": 1, "max": 200}),
                 "cfg": ("FLOAT", {"default": 5.0, "min": 0.0, "max": 30.0, "step": 0.1}),
                 "sampler_name": (samplers,),
@@ -286,10 +290,11 @@ class FlashComfyModelRender:
     )
 
     def render(
-        self, image, model, vae, positive, negative, seed, steps, cfg,
+        self, image, model, vae, positive, negative, steps, cfg,
         sampler_name, scheduler, denoise, vae_tiling, control_net=None, control_image=None,
         control_strength=0.7, control_start=0.0, control_end=1.0,
     ):
+        seed = fresh_execution_seed()
         result, memory_report = _comfy_image_inference(
             image, model, vae, positive, negative,
             seed=seed, steps=steps, cfg=cfg, sampler_name=sampler_name,
@@ -302,7 +307,7 @@ class FlashComfyModelRender:
         report = (
             "Backend: ComfyUI model inference (VAE encode -> native KSampler -> VAE decode)\n"
             f"Device: {info['name']} ({info['device']}); vendor={info['vendor']}\n"
-            f"Sampler: {sampler_name}/{scheduler}; steps={steps}; CFG={cfg}; denoise={denoise}\n"
+            f"Sampler: {sampler_name}/{scheduler}; steps={steps}; CFG={cfg}; denoise={denoise}; seed automatically generated\n"
             f"ControlNet: {'enabled' if control_net is not None else 'not connected'}\n"
             "Model placement, precision and offload remain controlled by ComfyUI.\n"
             + memory_report
@@ -358,7 +363,7 @@ class FlashNeuralRenderAuto:
     )
 
     def render(
-        self, image, backend, seed, steps, cfg, sampler_name, scheduler, denoise,
+        self, image, backend, steps, cfg, sampler_name, scheduler, denoise,
         vae_tiling, style, style_strength, intensity, local_structure, skin_structure,
         depth_inverted, runtime_config="", depth=None, motion_vectors=None,
         effect_mask=None, model=None, vae=None, positive=None, negative=None,
@@ -388,6 +393,7 @@ class FlashNeuralRenderAuto:
 
         if control_image is None:
             control_image = depth
+        seed = fresh_execution_seed()
         result, memory_report = _comfy_image_inference(
             image, model, vae, positive, negative, seed=seed, steps=steps,
             cfg=cfg, sampler_name=sampler_name, scheduler=scheduler,
@@ -576,7 +582,7 @@ class FlashVideoDiffusionSampler:
     )
 
     def sample(
-        self, model, positive, negative, latent_image, seed, steps, cfg,
+        self, model, positive, negative, latent_image, steps, cfg,
         sampler_name, scheduler, denoise, window_mode, window_frames, overlap_frames,
     ):
         if not isinstance(latent_image, dict) or not isinstance(latent_image.get("samples"), torch.Tensor):
@@ -590,7 +596,9 @@ class FlashVideoDiffusionSampler:
             raise ValueError(f"Unknown window_mode: {window_mode!r}.")
 
         # The sampler receives exactly one complete latent and the original
-        # conditioning. Do not slice noise masks or invent per-window seeds.
+        # conditioning. A fresh seed is generated internally so this node does
+        # not require a seed widget in API-format workflows.
+        seed = fresh_execution_seed()
         out = _unwrap_ksampler_result(run_common_ksampler(
             model, int(seed), int(steps), float(cfg), sampler_name, scheduler,
             positive, negative, latent_image, denoise=float(denoise),
@@ -606,7 +614,7 @@ class FlashVideoDiffusionSampler:
             )
         return (
             out,
-            f"Video sampler: native full sequence; {frames} frames; seed={int(seed)}. "
+            f"Video sampler: native full sequence; {frames} frames; automatically generated seed={int(seed)}. "
             f"{note} Model execution and placement remain under ComfyUI control.",
         )
 
