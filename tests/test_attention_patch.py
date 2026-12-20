@@ -177,3 +177,22 @@ def test_disabled_model_patch_returns_clone_without_attention_override():
     )
     assert "optimized_attention_override" not in result.model_options["transformer_options"]
     assert "disabled" in report.lower()
+
+
+def test_model_patch_returns_clone_when_optional_model_options_are_missing(monkeypatch):
+    monkeypatch.setattr(attention_patch, "comfy_attention_override_supported", lambda: True)
+
+    class MinimalModel:
+        def clone(self):
+            return MinimalModel()
+
+    original = MinimalModel()
+    patched, report = attention_patch.apply_attention_patch(
+        original, enable_patch=True, enable_triton=True,
+        enable_sageattention=False, enable_width_range=False,
+        minimum_head_width=64, maximum_head_width=128,
+    )
+    assert patched is not original
+    assert not hasattr(patched, "model_options")
+    assert "not applied" in report.lower()
+    assert "native comfyui attention" in report.lower()

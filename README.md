@@ -148,7 +148,7 @@ For GPUs that cannot use DLSS 5, use **Flash ComfyUI Model Neural Render** or **
 4. Choose seed, steps, CFG, sampler, scheduler and denoise strength.
 5. Set `vae_tiling` to Auto, Enabled or Disabled.
 
-The node uses the installed ComfyUI `common_ksampler` and ComfyUI VAE APIs. ComfyUI remains responsible for model placement, supported precision, memory offload and the actual accelerator. The optional ControlNet path passes its control image into ComfyUI's ControlNet application API; merely connecting a depth IMAGE without a compatible ControlNet does not make the diffusion model depth-aware by itself.
+The node prefers the installed ComfyUI `common_ksampler`, falls back to the registered core `KSampler.sample` node when needed, and uses the connected VAE APIs. ComfyUI remains responsible for model placement, supported precision, memory offload and the actual accelerator. The optional ControlNet path passes its control image into ComfyUI's ControlNet application API; merely connecting a depth IMAGE without a compatible ControlNet does not make the diffusion model depth-aware by itself.
 
 The automatic backend does not create a model for you. It requires a real connected ComfyUI model and conditioning when the NVIDIA bridge is not selected. This is general ComfyUI model inference, not NVIDIA DLSS.
 
@@ -158,7 +158,7 @@ The automatic backend does not create a model for you. It requires a real connec
 
 The model-inference path uses the VRAM recommendations to:
 
-- reduce image micro-batch size before invoking KSampler;
+- preserve the complete input image batch, original seed and conditioning objects for one native KSampler call;
 - use tiled VAE encode/decode when selected and supported by the connected VAE;
 - keep memory planning advisory and let ComfyUI manage model offload;
 - report the selected tile dimensions, overlap and detected device.
@@ -224,7 +224,7 @@ The NVIDIA wrapper path converts depth/motion into the format expected by its Va
 
 This node performs temporal reprojection and confidence gating; it does not estimate optical flow or guarantee temporal consistency. Use a dedicated optical-flow model/node to produce motion vectors.
 
-**Flash Video Diffusion Sampler** supports 5D `[B,C,T,H,W]` latents. Full-sequence mode invokes the model once. Window modes invoke ComfyUI's native sampler on overlapping temporal slices and blend the results. The connected model must support video latents and accept the selected temporal window; overlap blending cannot make an image-only model temporally aware. Windows use deterministic per-window seeds.
+**Flash Video Diffusion Sampler** supports 5D `[B,C,T,H,W]` latents and always invokes ComfyUI's native sampler once on the complete sequence. The old `window_mode`, `window_frames` and `overlap_frames` widgets remain present so saved workflows continue to load, but Automatic/Manual window requests are reported and bypassed. There is no universal safe way to split an arbitrary video model: temporal attention, positional encodings, noise and conditioning can span the full clip. Use a model-native chunking/window API when the architecture explicitly provides one.
 
 ## Tiled low-VRAM image workflow
 
@@ -249,7 +249,7 @@ Use the same tile order and tile count returned by the splitter. Each processed 
 
 The node pack delegates model loading, sampling, VAE execution, accelerator selection and memory offload to the installed ComfyUI runtime. It does not install, upgrade or pin PyTorch inside an existing ComfyUI environment.
 
-A runtime compatibility layer detects the APIs that are actually present and adapts supported signatures for the native sampler, ControlNet application, tiled VAE, progress reporting and device-memory queries. Optional tiled execution uses the regular VAE path when a compatible tiled signature is not available. The attention patch is opt-in and model-scoped; unsupported device/dtype/layout cases and kernel failures return to ComfyUI's original attention implementation.
+A runtime compatibility layer detects the APIs that are actually present and adapts supported signatures for the native sampler (preferring `nodes.common_ksampler` and falling back to the registered core `KSampler.sample` node), ControlNet application, tiled VAE, progress reporting and device-memory queries. Optional tiled execution uses the regular VAE path when a compatible tiled signature is not available. Image inference preserves the input batch, seed and conditioning rather than guessing how to split them. The attention patch is opt-in and model-scoped; unsupported device/dtype/layout cases and kernel failures return to ComfyUI's original attention implementation.
 
 The CPU CI matrix is configured for these package-level test combinations:
 

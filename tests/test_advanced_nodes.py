@@ -71,24 +71,25 @@ def test_unwrap_ksampler_accepts_comfyui_tuple_contract():
     assert advanced_nodes._unwrap_ksampler_result((latent,)) is latent
 
 
-def test_comfy_image_model_inference_uses_native_sampler_and_microbatch(monkeypatch):
+def test_comfy_image_model_inference_preserves_native_batch_and_seed(monkeypatch):
     calls = []
     monkeypatch.setitem(sys.modules, "nodes", fake_nodes_module(calls))
     monkeypatch.setattr(advanced_nodes, "plan_vram_budget", memory_plan)
     image = torch.zeros(2, 16, 20, 3)
     vae = FakeVAE()
+    positive = ["positive"]
+    negative = ["negative"]
 
     result, report = advanced_nodes._comfy_image_inference(
-        image, FakeModel(), vae, ["positive"], ["negative"],
+        image, FakeModel(), vae, positive, negative,
         seed=17, steps=4, cfg=3.0, sampler_name="euler", scheduler="normal",
         denoise=0.3, vae_tiling="Disabled",
     )
     assert result.shape == image.shape
     assert torch.allclose(result, image + 0.1)
-    assert len(calls) == 2
-    assert calls[0][0] == 17 and calls[1][0] == 18
+    assert calls == [(17, (2, 3, 16, 20))]
     assert "fake memory plan" in report
-    assert vae.encode_calls == 2 and vae.decode_calls == 2
+    assert vae.encode_calls == 1 and vae.decode_calls == 1
 
 
 def test_comfy_image_model_inference_uses_correct_tiled_vae_units(monkeypatch):
@@ -156,7 +157,7 @@ def test_strict_dlss_node_invokes_runtime_once(monkeypatch):
     assert len(calls) == 1
 
 
-def test_video_sampler_unwraps_sampler_tuple_and_blends_overlap(monkeypatch):
+def test_video_sampler_preserves_full_sequence_for_generic_model_window_modes(monkeypatch):
     calls = []
     monkeypatch.setitem(sys.modules, "nodes", fake_nodes_module(calls))
     samples = torch.zeros(1, 4, 12, 4, 4)
@@ -167,8 +168,9 @@ def test_video_sampler_unwraps_sampler_tuple_and_blends_overlap(monkeypatch):
     )
     assert result["samples"].shape == samples.shape
     assert torch.allclose(result["samples"], torch.full_like(samples, 0.1))
-    assert len(calls) >= 2
-    assert "overlapping windows" in report
+    assert calls == [(100, (1, 4, 12, 4, 4))]
+    assert "full sequence" in report.lower()
+    assert "temporal windowing was bypassed" in report.lower()
 
 
 

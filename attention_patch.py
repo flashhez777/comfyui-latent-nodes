@@ -425,10 +425,19 @@ def apply_attention_patch(
         )
     model_options = getattr(clone, "model_options", None)
     if not isinstance(model_options, dict):
-        raise TypeError("The cloned ComfyUI MODEL does not expose a model_options dictionary.")
+        return (
+            clone,
+            "Flash attention patch not applied: this MODEL clone does not expose "
+            "the ComfyUI model_options dictionary required by the model-scoped hook. "
+            "Native ComfyUI attention remains unchanged.",
+        )
     transformer_options = model_options.setdefault("transformer_options", {})
     if not isinstance(transformer_options, dict):
-        raise TypeError("MODEL transformer_options must be a dictionary.")
+        return (
+            clone,
+            "Flash attention patch not applied: this MODEL exposes an incompatible "
+            "transformer_options container. Native ComfyUI attention remains unchanged.",
+        )
     previous = transformer_options.get("optimized_attention_override")
     info = None
     if __package__:

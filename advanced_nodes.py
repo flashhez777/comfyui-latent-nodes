@@ -51,7 +51,7 @@ def _comfy_image_inference(
     control_strength=1.0, control_start=0.0, control_end=1.0,
     vae_tiling="Auto",
 ):
-    """Call ComfyUI's KSampler, memory manager and optional tiled VAE paths."""
+    """Run one native ComfyUI image batch without rewriting model semantics."""
     if model is None or vae is None or positive is None or negative is None:
         raise ValueError(
             "ComfyUI model fallback requires MODEL, VAE, positive CONDITIONING, "
@@ -59,23 +59,21 @@ def _comfy_image_inference(
         )
     if not isinstance(image, torch.Tensor) or image.ndim != 4 or image.shape[-1] != 3:
         raise ValueError("image must be a ComfyUI RGB IMAGE [B,H,W,3].")
+    if any(size < 1 for size in image.shape):
+        raise ValueError("image batch, height, width and channel dimensions must be non-empty.")
+    if vae_tiling not in {"Auto", "Enabled", "Disabled"}:
+        raise ValueError("vae_tiling must be Auto, Enabled, or Disabled.")
+
     batch, height, width, _ = image.shape
-    # The planner subtracts a safety reserve and recommends a conservative
-    # micro-batch. KSampler still performs ComfyUI's own model placement/offload.
-    # Active model allocations are already reflected in ComfyUI's free-memory
-    # query. Keep a fixed reserve rather than subtracting model weights twice.
-    model_reserve_mb = 1536
+    # Memory planning is advisory. Do not split model batches, alter seeds, or
+    # slice conditioning: those are model/sampler semantics owned by ComfyUI.
     plan = plan_vram_budget(
         width=width, height=height, frames=batch,
-        reserve_mb=model_reserve_mb, safety_margin=0.2, workload="heavy",
+        reserve_mb=1536, safety_margin=0.2, workload="heavy",
     )
-    batch_limit = max(1, min(batch, int(plan["tile_batch"])))
     tile_size = max(64, (int(plan["tile_size"]) // 64) * 64)
     tile_overlap = min(64, tile_size // 4)
     decode_compression = vae_spatial_compression(vae, direction="decode", default=8)
-    has_tiled_vae = callable(getattr(vae, "encode_tiled", None)) and callable(
-        getattr(vae, "decode_tiled", None)
-    )
     use_tiled_vae = (
         vae_tiling == "Enabled"
         or (
@@ -83,77 +81,73 @@ def _comfy_image_inference(
             and max(height, width) > max(768, int(plan["tile_size"]) * 2)
         )
     )
-    if vae_tiling not in {"Auto", "Enabled", "Disabled"}:
-        raise ValueError("vae_tiling must be Auto, Enabled, or Disabled.")
-    if use_tiled_vae and not has_tiled_vae:
-        use_tiled_vae = False
 
-    outputs = []
-    all_encode_tiled = True
-    all_decode_tiled = True
-    for batch_start in range(0, batch, batch_limit):
-        batch_end = min(batch, batch_start + batch_limit)
-        image_part = image[batch_start:batch_end]
-        encoded, encode_tiled_used = encode_vae(
-            vae,
-            image_part,
-            tiled=use_tiled_vae,
-            tile_x=tile_size,
-            tile_y=tile_size,
-            overlap=tile_overlap,
-        )
-        all_encode_tiled = all_encode_tiled and encode_tiled_used
-        if not isinstance(encoded, torch.Tensor):
-            raise TypeError("VAE encoder must return a latent tensor.")
-        latent = {"samples": encoded}
+    encoded, encode_tiled_used = encode_vae(
+        vae,
+        image,
+        tiled=use_tiled_vae,
+        tile_x=tile_size,
+        tile_y=tile_size,
+        overlap=tile_overlap,
+    )
+    if not isinstance(encoded, torch.Tensor):
+        raise TypeError("VAE encoder must return a latent tensor.")
+    latent = {"samples": encoded}
 
-        control_part = control_image
-        if control_part is not None and isinstance(control_part, torch.Tensor):
-            if control_part.shape[0] == batch:
-                control_part = control_part[batch_start:batch_end]
-        positive_part, negative_part = positive, negative
-        if control_net is not None:
-            if control_part is None:
-                raise ValueError("Connect control_image (for example depth_guide) with control_net.")
-            positive_part, negative_part = _apply_controlnet(
-                positive_part,
-                negative_part,
-                control_net,
-                control_part,
-                float(control_strength),
-                float(control_start),
-                float(control_end),
-                vae=vae,
+    positive_part, negative_part = positive, negative
+    if control_net is not None:
+        if control_image is None:
+            raise ValueError("Connect control_image (for example depth_guide) with control_net.")
+        if not isinstance(control_image, torch.Tensor) or control_image.ndim != 4:
+            raise ValueError("control_image must be a ComfyUI IMAGE [B,H,W,C].")
+        if control_image.shape[0] not in (1, batch):
+            raise ValueError(
+                "control_image batch must be 1 or match the image batch; "
+                "automatic conditioning slicing is not performed."
             )
-        sampled = _unwrap_ksampler_result(run_common_ksampler(
-            model, int(seed + batch_start), int(steps), float(cfg), sampler_name, scheduler,
-            positive_part, negative_part, latent, denoise=float(denoise),
-        ))
-        decoded, decode_tiled_used = decode_vae(
-            vae,
-            sampled["samples"],
-            tiled=use_tiled_vae,
-            tile_x=max(1, tile_size // max(1, decode_compression)),
-            tile_y=max(1, tile_size // max(1, decode_compression)),
-            overlap=max(0, tile_overlap // max(1, decode_compression)),
+        positive_part, negative_part = _apply_controlnet(
+            positive_part,
+            negative_part,
+            control_net,
+            control_image,
+            float(control_strength),
+            float(control_start),
+            float(control_end),
+            vae=vae,
         )
-        all_decode_tiled = all_decode_tiled and decode_tiled_used
-        if not isinstance(decoded, torch.Tensor) or decoded.ndim != 4 or decoded.shape[-1] != 3:
-            raise RuntimeError("VAE decoder did not return a ComfyUI RGB IMAGE.")
-        outputs.append(decoded)
 
-    output = torch.cat(outputs, dim=0) if len(outputs) > 1 else outputs[0]
-    tiled_used = use_tiled_vae and all_encode_tiled and all_decode_tiled
+    sampled = _unwrap_ksampler_result(run_common_ksampler(
+        model, int(seed), int(steps), float(cfg), sampler_name, scheduler,
+        positive_part, negative_part, latent, denoise=float(denoise),
+    ))
+    decoded, decode_tiled_used = decode_vae(
+        vae,
+        sampled["samples"],
+        tiled=use_tiled_vae,
+        tile_x=max(1, tile_size // max(1, decode_compression)),
+        tile_y=max(1, tile_size // max(1, decode_compression)),
+        overlap=max(0, tile_overlap // max(1, decode_compression)),
+    )
+    if not isinstance(decoded, torch.Tensor) or decoded.ndim != 4 or decoded.shape[-1] != 3:
+        raise RuntimeError("VAE decoder did not return a ComfyUI RGB IMAGE.")
+
+    tiled_summary = "enabled" if encode_tiled_used and decode_tiled_used else (
+        "partial" if encode_tiled_used or decode_tiled_used else "disabled"
+    )
     report = (
-        f"Automatic memory plan: {batch_limit} image(s) per sampler pass; "
-        f"VAE tiling={'enabled' if tiled_used else 'disabled'}; "
+        f"Native batch preserved: {batch} image(s); sampler invoked once with seed={int(seed)}. "
+        f"VAE tiling={tiled_summary}; tiled encode={'on' if encode_tiled_used else 'off'}; "
+        f"tiled decode={'on' if decode_tiled_used else 'off'}; "
         f"tile={tile_size}, overlap={tile_overlap}; "
         f"device={plan['name']} ({plan['device']}).\n"
         + plan["report"]
     )
-    if vae_tiling == "Enabled" and not tiled_used:
-        report += "\nThe VAE tiled API was unavailable or incompatible; standard VAE encode/decode was used."
-    return output, report
+    if use_tiled_vae and not (encode_tiled_used and decode_tiled_used):
+        report += (
+            "\nA compatible tiled signature was unavailable for at least one VAE direction; "
+            "that direction used the VAE's standard method."
+        )
+    return decoded, report
 
 class FlashAutoVRAMManager:
     """Inspect VRAM and recommend tile, video-window and visual-token budgets."""
@@ -513,8 +507,11 @@ class FlashTemporalVideoReconstruction:
 
 
 class FlashVideoDiffusionSampler:
-    """Run a connected ComfyUI MODEL over a video latent, optionally in overlapping windows."""
+    """Run the entire video latent through ComfyUI's native sampler.
 
+    Generic temporal slicing is intentionally not inferred from memory budget:
+    model attention, positional encodings, noise and conditioning semantics vary.
+    """
     @classmethod
     def INPUT_TYPES(cls):
         samplers, schedulers = _sampler_options()
@@ -530,6 +527,8 @@ class FlashVideoDiffusionSampler:
                 "sampler_name": (samplers,),
                 "scheduler": (schedulers,),
                 "denoise": ("FLOAT", {"default": 0.35, "min": 0.0, "max": 1.0, "step": 0.01}),
+                # Retained to keep existing workflow widgets/JSON loadable. Generic
+                # windowing is not safe without an explicit model-owned chunk API.
                 "window_mode": (["Full sequence", "Automatic VRAM window", "Manual window"],),
                 "window_frames": ("INT", {"default": 16, "min": 2, "max": 512}),
                 "overlap_frames": ("INT", {"default": 4, "min": 0, "max": 128}),
@@ -541,8 +540,9 @@ class FlashVideoDiffusionSampler:
     FUNCTION = "sample"
     CATEGORY = "Flash/Neural Rendering/Video"
     DESCRIPTION = (
-        "Run a connected ComfyUI video-capable MODEL on a 5D latent. Optional overlapping "
-        "windows bound each sampler pass; use a model with matching temporal conditioning."
+        "Run the complete 5D video latent through the connected ComfyUI MODEL and native KSampler. "
+        "Legacy window widgets remain loadable but generic temporal slicing is bypassed to preserve "
+        "model attention, positional encodings, noise and conditioning."
     )
 
     def sample(
@@ -554,69 +554,30 @@ class FlashVideoDiffusionSampler:
         samples = latent_image["samples"]
         if samples.ndim != 5:
             raise ValueError("latent_image.samples must be a 5D video latent [B,C,T,H,W].")
-        frames = samples.shape[2]
+        if any(size < 1 for size in samples.shape):
+            raise ValueError("Video latent dimensions must be non-empty.")
+        if window_mode not in {"Full sequence", "Automatic VRAM window", "Manual window"}:
+            raise ValueError(f"Unknown window_mode: {window_mode!r}.")
+
+        # The sampler receives exactly one complete latent and the original
+        # conditioning. Do not slice noise masks or invent per-window seeds.
+        out = _unwrap_ksampler_result(run_common_ksampler(
+            model, int(seed), int(steps), float(cfg), sampler_name, scheduler,
+            positive, negative, latent_image, denoise=float(denoise),
+        ))
+        frames = int(samples.shape[2])
         if window_mode == "Full sequence":
-            window = frames
-        elif window_mode == "Automatic VRAM window":
-            plan = plan_vram_budget(
-                width=samples.shape[-1] * 8, height=samples.shape[-2] * 8,
-                frames=frames, workload="heavy",
-            )
-            window = min(frames, max(2, plan["video_window_frames"]))
+            note = "Full-sequence mode requested."
         else:
-            window = min(frames, int(window_frames))
-        overlap = min(int(overlap_frames), max(0, (window - 1) // 2))
-        if window >= frames:
-            out = _unwrap_ksampler_result(run_common_ksampler(
-                model, int(seed), int(steps), float(cfg), sampler_name, scheduler,
-                positive, negative, latent_image, denoise=float(denoise),
-            ))
-            return (out, f"Video sampler: full sequence; {frames} frames; native ComfyUI model offload.")
-        stride = max(1, window - overlap)
-        starts = list(range(0, max(1, frames - window + 1), stride))
-        final_start = max(0, frames - window)
-        if not starts or starts[-1] != final_start:
-            starts.append(final_start)
-        accum = torch.zeros_like(samples, dtype=torch.float32)
-        weights = torch.zeros((1, 1, frames, 1, 1), device=samples.device, dtype=torch.float32)
-        reports = []
-        for index, start in enumerate(starts):
-            stop = min(frames, start + window)
-            local = dict(latent_image)
-            local["samples"] = samples[:, :, start:stop]
-            noise_mask = latent_image.get("noise_mask")
-            if isinstance(noise_mask, torch.Tensor) and noise_mask.ndim == 5 and noise_mask.shape[2] > 1:
-                local["noise_mask"] = noise_mask[:, :, start:stop]
-            result = _unwrap_ksampler_result(run_common_ksampler(
-                model, int(seed + index), int(steps), float(cfg), sampler_name, scheduler,
-                positive, negative, local, denoise=float(denoise),
-            ))
-            chunk = result["samples"].float()
-            if chunk.shape != local["samples"].shape:
-                raise RuntimeError(
-                    "Video model changed latent chunk shape; overlapping-window mode requires "
-                    "one-to-one temporal output."
-                )
-            length = stop - start
-            weight = torch.ones((length,), device=samples.device, dtype=torch.float32)
-            ramp = min(overlap, length // 2)
-            if ramp and start > 0:
-                weight[:ramp] = torch.linspace(1.0 / (ramp + 1), 1.0, ramp, device=samples.device)
-            if ramp and stop < frames:
-                weight[-ramp:] = torch.minimum(
-                    weight[-ramp:],
-                    torch.linspace(1.0, 1.0 / (ramp + 1), ramp, device=samples.device),
-                )
-            weight = weight.view(1, 1, length, 1, 1)
-            accum[:, :, start:stop] += chunk * weight
-            weights[:, :, start:stop] += weight
-            reports.append(f"{start}:{stop}")
-        output = accum / weights.clamp_min(1e-8)
+            note = (
+                f"{window_mode} ({int(window_frames)} frame(s), overlap={int(overlap_frames)}) "
+                "requested, but generic temporal windowing was bypassed because no universal "
+                "ComfyUI model-window contract exists."
+            )
         return (
-            {**latent_image, "samples": output.to(dtype=samples.dtype)},
-            f"Video sampler: overlapping windows; window={window}; overlap={overlap}; "
-            f"windows={','.join(reports)}. Overlap blending reduces joins but does not guarantee "
-            "temporal consistency; use a video-native model and its temporal conditioning.",
+            out,
+            f"Video sampler: native full sequence; {frames} frames; seed={int(seed)}. "
+            f"{note} Model execution and placement remain under ComfyUI control.",
         )
 
 

@@ -123,15 +123,60 @@ def get_nodes_module():
         ) from exc
 
 
+def _registered_core_node_class(name: str, *aliases: str) -> type | None:
+    """Resolve a core node class from either its module attribute or registry."""
+    nodes_module = get_nodes_module()
+    for attribute in (name, *aliases):
+        candidate = getattr(nodes_module, attribute, None)
+        if callable(candidate):
+            return candidate
+    mappings = getattr(nodes_module, "NODE_CLASS_MAPPINGS", None)
+    if isinstance(mappings, dict):
+        for key in (name, *aliases):
+            candidate = mappings.get(key)
+            if callable(candidate):
+                return candidate
+    return None
+
+
+def _combo_values(input_types: Any, name: str) -> list[str] | None:
+    """Extract a ComfyUI combo widget's values without assuming widget metadata."""
+    if not isinstance(input_types, dict):
+        return None
+    required = input_types.get("required")
+    if not isinstance(required, dict):
+        return None
+    socket = required.get(name)
+    if not isinstance(socket, (tuple, list)) or not socket:
+        return None
+    values = socket[0]
+    if isinstance(values, (tuple, list)) and values and all(isinstance(v, str) for v in values):
+        return list(values)
+    return None
+
+
 def sampler_options() -> tuple[list[str], list[str]]:
-    """Return the sampler/scheduler registry across ComfyUI module layouts."""
+    """Return sampler/scheduler options from the active ComfyUI runtime."""
+    samplers = schedulers = None
     try:
         samplers_module = importlib.import_module("comfy.samplers")
         sampler_class = getattr(samplers_module, "KSampler", None)
         samplers = getattr(sampler_class, "SAMPLERS", None)
         schedulers = getattr(sampler_class, "SCHEDULERS", None)
-        if samplers and schedulers:
-            return list(samplers), list(schedulers)
+    except Exception:
+        pass
+    if samplers and schedulers:
+        return list(samplers), list(schedulers)
+
+    try:
+        node_class = _registered_core_node_class("KSampler")
+        input_types = node_class.INPUT_TYPES() if node_class and callable(
+            getattr(node_class, "INPUT_TYPES", None)
+        ) else None
+        registered_samplers = _combo_values(input_types, "sampler_name")
+        registered_schedulers = _combo_values(input_types, "scheduler")
+        if registered_samplers and registered_schedulers:
+            return registered_samplers, registered_schedulers
     except Exception:
         pass
     return ["euler"], ["normal"]
@@ -151,29 +196,36 @@ def run_common_ksampler(
     denoise: float = 1.0,
     **optional_parameters: Any,
 ) -> Any:
-    """Invoke ComfyUI's native sampler while filtering version-specific options."""
+    """Invoke ComfyUI's native sampler across legacy and registered-node APIs.
+
+    Prefer the common helper when available. Some releases/forks expose the
+    same native operation only through the registered core KSampler node.
+    """
     nodes_module = get_nodes_module()
-    sampler = getattr(nodes_module, "common_ksampler", None)
-    if not callable(sampler):
-        raise ComfyUICompatibilityError(
-            "This ComfyUI build does not expose nodes.common_ksampler. "
-            "Use a ComfyUI release that provides the legacy sampler adapter."
-        )
     args = (
         model, seed, steps, cfg, sampler_name, scheduler,
         positive, negative, latent,
     )
     kwargs = {"denoise": denoise, **optional_parameters}
-    return call_with_supported_kwargs(sampler, *args, **kwargs)
+    sampler = getattr(nodes_module, "common_ksampler", None)
+    if callable(sampler):
+        return call_with_supported_kwargs(sampler, *args, **kwargs)
 
+    node_class = _registered_core_node_class("KSampler")
+    if node_class is not None:
+        node = node_class()
+        method = getattr(node, "sample", None)
+        if callable(method):
+            return call_with_supported_kwargs(method, *args, **kwargs)
+
+    raise ComfyUICompatibilityError(
+        "This ComfyUI build exposes neither nodes.common_ksampler nor a registered "
+        "KSampler node with a callable sample() method. A compatible native sampler "
+        "API is required; no private sampler internals were called."
+    )
 
 def _controlnet_node_class() -> type:
-    nodes_module = get_nodes_module()
-    node_class = getattr(nodes_module, "ControlNetApplyAdvanced", None)
-    if not callable(node_class):
-        mappings = getattr(nodes_module, "NODE_CLASS_MAPPINGS", None)
-        if isinstance(mappings, dict):
-            node_class = mappings.get("ControlNetApplyAdvanced")
+    node_class = _registered_core_node_class("ControlNetApplyAdvanced")
     if not callable(node_class):
         raise ComfyUICompatibilityError(
             "This ComfyUI build does not expose ControlNetApplyAdvanced. "
