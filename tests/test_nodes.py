@@ -2,7 +2,7 @@ from nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 
 
 def test_all_nodes_are_registered_with_display_names():
-    assert len(NODE_CLASS_MAPPINGS) == 39
+    assert len(NODE_CLASS_MAPPINGS) == 40
     assert set(NODE_CLASS_MAPPINGS) == set(NODE_DISPLAY_NAME_MAPPINGS)
 
 
@@ -183,3 +183,13 @@ def test_model_related_nodes_do_not_expose_seed_widgets_to_comfy_api():
 
     # Explicit reproducibility remains available for latent-only noise operations.
     assert "seed" in NODE_CLASS_MAPPINGS["FlashLatentNoise"].INPUT_TYPES()["required"]
+
+
+
+def test_flash_chunk_size_tuner_is_registered_as_a_comfyui_node():
+    assert "FlashChunkSizeTuner" in NODE_CLASS_MAPPINGS
+    node = NODE_CLASS_MAPPINGS["FlashChunkSizeTuner"]
+    assert node.RETURN_NAMES == (
+        "chunk_size", "chunk_overlap", "chunk_count",
+        "usable_memory_mb", "estimated_chunk_memory_mb", "chunk_report",
+    )
