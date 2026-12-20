@@ -140,15 +140,18 @@ def test_invalid_token_merge_configuration_is_rejected(ratio, minimum_tokens, se
         )
 
 
-def test_model_without_comfyui_attention_patch_hooks_is_rejected():
+def test_model_without_comfyui_attention_patch_hooks_returns_safe_clone():
     class UnsupportedModel:
         def clone(self):
             return UnsupportedModel()
 
-    with pytest.raises(TypeError, match="attn1"):
-        apply_token_merging(
-            UnsupportedModel(), ratio=0.3, minimum_tokens=8, seed=0,
-        )
+    original = UnsupportedModel()
+    patched, report = apply_token_merging(
+        original, ratio=0.3, minimum_tokens=8, seed=0,
+    )
+    assert patched is not original
+    assert "not applied" in report.lower()
+    assert "native model behavior" in report.lower()
 
 
 

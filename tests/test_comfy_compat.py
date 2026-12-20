@@ -219,3 +219,45 @@ def test_progress_adapter_uses_incremental_api_when_absolute_update_is_missing(m
 
     assert bar.current == 75
     assert bar._progress_bar.updates == [45, 25, 5]
+
+
+def test_registered_ksampler_fallback_when_common_helper_is_missing(monkeypatch):
+    calls = []
+
+    class KSampler:
+        @classmethod
+        def INPUT_TYPES(cls):
+            return {"required": {
+                "sampler_name": (["euler", "heun"],),
+                "scheduler": (["normal", "simple"],),
+            }}
+
+        def sample(
+            self, model, seed, steps, cfg, sampler_name, scheduler,
+            positive, negative, latent, denoise=1.0,
+        ):
+            calls.append((model, seed, sampler_name, scheduler, latent, denoise))
+            return (latent,)
+
+    install_nodes_module(monkeypatch, NODE_CLASS_MAPPINGS={"KSampler": KSampler})
+    latent = {"samples": torch.ones(1, 4, 8, 8)}
+    result = comfy_compat.run_common_ksampler(
+        "model", 9, 12, 4.5, "heun", "simple", "pos", "neg", latent, denoise=0.25,
+        disable_noise=True,
+    )
+
+    assert result == (latent,)
+    assert calls == [("model", 9, "heun", "simple", latent, 0.25)]
+
+
+def test_sampler_options_fall_back_to_registered_ksampler_combos(monkeypatch):
+    class KSampler:
+        @classmethod
+        def INPUT_TYPES(cls):
+            return {"required": {
+                "sampler_name": (["euler", "heun"],),
+                "scheduler": (["normal", "simple"],),
+            }}
+
+    install_nodes_module(monkeypatch, NODE_CLASS_MAPPINGS={"KSampler": KSampler})
+    assert comfy_compat.sampler_options() == (["euler", "heun"], ["normal", "simple"])
