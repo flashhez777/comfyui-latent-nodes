@@ -32,6 +32,8 @@ The experimental auto node selects its VapourSynth bridge only after its strict 
 | **Flash Latent Sharpen** | Apply latent-space unsharp masking. |
 | **Flash Latent Statistics** | Return min, max, mean, population standard deviation and RMS. |
 
+The latent blend sockets are named `latent_a` and `latent_b` and remain explicitly typed as `LATENT`, because their implementation performs tensor-space latent blending. The old `samples_a` / `samples_b` socket names have been removed; existing workflows using either blend node may need those two wires reconnected once after updating. No `samples_c` socket existed in the prior node definitions. For arbitrary non-LATENT data, use the three-port universal connector below instead of the latent blend nodes.
+
 **Latent layout and metadata:** image latents use `[B,C,H,W]`, video latents use `[B,C,T,H,W]`, while ComfyUI's typed audio and Hunyuan 3D latents have model-specific axes. Amplitude scaling, seeded noise, RMS normalization and statistics operate on dense floating-point latent tensors without assuming spatial axes. Generic spatial resize, target-resolution rescale, sharpening and masked blend are limited to image/video layouts and reject typed non-spatial latents. Typed non-spatial blend requires matching type and exact feature shape (batch-one broadcasting is supported). The optional `batch_index` list is validated against the batch dimension and preserved. Nested/multi-component latents are deliberately left to their model-native ComfyUI nodes; generic transforms return a clear error instead of flattening or corrupting their components.
 
 ### Neural rendering and scene guidance
