@@ -11,7 +11,8 @@ def _image(value, name, channels=(3,)):
         raise TypeError(f"{name} must be a ComfyUI IMAGE tensor [B,H,W,C].")
     if value.shape[-1] not in channels:
         raise ValueError(f"{name} has an unsupported channel count: {value.shape[-1]}.")
-    return torch.nan_to_num(value.float())
+    compute_dtype = torch.float64 if value.dtype == torch.float64 else torch.float32
+    return torch.nan_to_num(value.to(dtype=compute_dtype))
 
 
 def _mask(mask, shape, device):
@@ -55,6 +56,7 @@ def _flow(motion_vectors, batch, height, width, device, encoding):
     if motion_vectors is None:
         return None
     flow = _image(motion_vectors, "motion_vectors", channels=(2, 3)).to(device)
+    source_height, source_width = int(flow.shape[1]), int(flow.shape[2])
     if flow.shape[0] == 1 and batch > 1:
         flow = flow.expand(batch, -1, -1, -1)
     if flow.shape[0] != batch:
@@ -62,11 +64,18 @@ def _flow(motion_vectors, batch, height, width, device, encoding):
     flow = F.interpolate(flow.permute(0, 3, 1, 2), size=(height, width),
                          mode="bilinear", align_corners=False)[:, :2]
     if encoding == "0.5-centered normalized":
+        # Normalized vectors represent fractions of the frame dimensions;
+        # convert only after resampling to the destination image grid.
         flow[:, 0] = (flow[:, 0] - 0.5) * (2 * width)
         flow[:, 1] = (flow[:, 1] - 0.5) * (2 * height)
-    elif encoding != "pixel displacement":
+    elif encoding == "pixel displacement":
+        # Pixel-unit vectors must be scaled with the flow field's spatial
+        # resolution, otherwise a half-resolution field moves only half as far.
+        flow[:, 0] *= width / max(source_width, 1)
+        flow[:, 1] *= height / max(source_height, 1)
+    else:
         raise ValueError("Unsupported motion-vector encoding.")
-    return flow
+    return torch.nan_to_num(flow, nan=0.0, posinf=0.0, neginf=0.0)
 
 
 def temporal_reconstruct(
@@ -85,6 +94,9 @@ def temporal_reconstruct(
     Motion vectors are current-to-previous backward pixel displacements. The
     returned frame batch is aligned one-to-one with the source frames.
     """
+    if not isinstance(frames, torch.Tensor):
+        raise TypeError("frames must be a ComfyUI IMAGE tensor [B,H,W,C].")
+    output_dtype = frames.dtype if frames.is_floating_point() else torch.float32
     frames = _image(frames, "frames", channels=(3,))
     strength = float(strength)
     scene_cut_threshold = float(scene_cut_threshold)
@@ -97,7 +109,7 @@ def temporal_reconstruct(
         raise ValueError("depth_sensitivity must be non-negative.")
     batch, height, width, _ = frames.shape
     if batch < 2 or strength == 0:
-        return frames.clone()
+        return frames.to(dtype=output_dtype).clone()
 
     device = frames.device
     source = frames.permute(0, 3, 1, 2).contiguous()
@@ -106,8 +118,8 @@ def temporal_reconstruct(
     masks = _mask(mask, (batch, height, width), device)
 
     yy, xx = torch.meshgrid(
-        torch.linspace(-1, 1, height, device=device),
-        torch.linspace(-1, 1, width, device=device),
+        torch.linspace(-1, 1, height, device=device, dtype=source.dtype),
+        torch.linspace(-1, 1, width, device=device, dtype=source.dtype),
         indexing="ij",
     )
     base_grid = torch.stack((xx, yy), dim=-1).unsqueeze(0)
@@ -146,4 +158,10 @@ def temporal_reconstruct(
         output.append(torch.lerp(current, warped, weight))
         previous_depth = depth_norm[index:index + 1] if depth_norm is not None else None
 
-    return torch.cat(output, dim=0).permute(0, 2, 3, 1).contiguous().clamp(0, 1)
+    return (
+        torch.cat(output, dim=0)
+        .permute(0, 2, 3, 1)
+        .contiguous()
+        .clamp(0, 1)
+        .to(dtype=output_dtype)
+    )

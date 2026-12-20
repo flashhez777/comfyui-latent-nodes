@@ -346,10 +346,16 @@ def normalize_latent(
         raise ValueError("target_rms must be a non-negative finite number.")
     if not math.isfinite(eps) or eps <= 0:
         raise ValueError("eps must be a positive finite number.")
+    # Accumulate and apply the scale in FP32 (or FP64 for FP64 inputs).
+    # Casting a large normalization factor to FP16 first can overflow even
+    # when the final normalized tensor is perfectly representable.
+    compute_dtype = torch.float64 if samples.dtype == torch.float64 else torch.float32
+    work = samples.to(dtype=compute_dtype)
     dims = tuple(range(2 if per_channel else 1, samples.ndim))
-    rms = samples.float().square().mean(dim=dims, keepdim=True).sqrt()
+    rms = work.square().mean(dim=dims, keepdim=True).sqrt()
     scale = target_rms / rms.clamp_min(eps)
-    return _copy_with_samples(latent, samples * scale.to(dtype=samples.dtype))
+    normalized = (work * scale).to(dtype=samples.dtype)
+    return _copy_with_samples(latent, normalized)
 
 
 def sharpen_latent(
@@ -393,34 +399,55 @@ def latent_statistics(latent: Mapping[str, Any]) -> tuple[float, float, float, f
     )
 
 
+def _coerce_vae_spatial_scale(value: Any) -> int | None:
+    """Convert ComfyUI scalar or (temporal, height, width) scale metadata."""
+    if isinstance(value, (tuple, list)):
+        if not value:
+            return None
+        # 3D/video VAE ratios may include a temporal entry. The final two
+        # entries describe spatial axes and must agree for this 2D rescaler.
+        spatial = value[-2:] if len(value) >= 2 else value
+        try:
+            values = [int(round(float(item))) for item in spatial]
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if not values or min(values) < 1 or len(set(values)) != 1:
+            return None
+        return values[0]
+    try:
+        resolved = int(round(float(value)))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return resolved if resolved >= 1 else None
+
+
 def resolve_vae_spatial_scale(vae: Any = None, fallback: int = 8) -> int:
-    """Resolve an optional ComfyUI VAE spatial downscale ratio."""
+    """Resolve the connected VAE encode spatial compression across API variants.
+
+    ComfyUI exposes downscale_ratio and the historical spacial_compression_encode()
+    method. Some wrappers expose only the method (or its correctly-spelled alias),
+    so both contracts are probed.
+    """
     fallback = int(fallback)
     if fallback < 1:
         raise ValueError("vae_scale must be positive.")
     if vae is None:
         return fallback
-    ratio = getattr(vae, "downscale_ratio", None)
-    if ratio is None:
-        return fallback
-    if isinstance(ratio, (tuple, list)):
-        if not ratio:
-            return fallback
-        # ComfyUI video VAEs may use (temporal, height, width). The spatial
-        # axes are the final two entries and must agree for square pixels.
-        spatial = ratio[-2:] if len(ratio) >= 2 else ratio
-        try:
-            values = [int(round(float(value))) for value in spatial]
-        except (TypeError, ValueError, OverflowError):
-            return fallback
-        if not values or min(values) < 1 or len(set(values)) != 1:
-            return fallback
-        return values[0]
-    try:
-        resolved = int(round(float(ratio)))
-    except (TypeError, ValueError, OverflowError):
-        return fallback
-    return resolved if resolved >= 1 else fallback
+
+    ratio = _coerce_vae_spatial_scale(getattr(vae, "downscale_ratio", None))
+    if ratio is not None:
+        return ratio
+
+    for method_name in ("spacial_compression_encode", "spatial_compression_encode"):
+        method = getattr(vae, method_name, None)
+        if callable(method):
+            try:
+                ratio = _coerce_vae_spatial_scale(method())
+            except Exception:
+                ratio = None
+            if ratio is not None:
+                return ratio
+    return fallback
 
 
 def _fit_rescale_canvas(
