@@ -326,9 +326,11 @@ def apply_token_merging(
     set_attn_patch = getattr(patched_model, "set_model_attn1_patch", None)
     set_output_patch = getattr(patched_model, "set_model_attn1_output_patch", None)
     if not callable(set_attn_patch) or not callable(set_output_patch):
-        raise TypeError(
-            "This ComfyUI MODEL does not expose set_model_attn1_patch and "
-            "set_model_attn1_output_patch; token merging was not applied."
+        return (
+            patched_model,
+            "Flash Token Merging not applied: this model patcher does not expose the "
+            "required self-attention patch hooks. The cloned model retains native "
+            "ComfyUI attention and execution behavior unchanged.",
         )
 
     unmerge_context: contextvars.ContextVar[MergeFunction] = contextvars.ContextVar(
