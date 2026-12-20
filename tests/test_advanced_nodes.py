@@ -362,7 +362,8 @@ def test_chunk_size_tuner_exposes_composable_integer_outputs(monkeypatch):
         calls.append(kwargs)
         return {
             "chunk_size": 4, "chunk_overlap": 1, "chunk_count": 7,
-            "usable_bytes": 1024**3, "estimated_chunk_memory_mb": 1024,
+            "usable_bytes": 1024**3, "usable_memory_mb": 1024,
+            "estimated_chunk_memory_mb": 1024,
             "recommended_frames": 4, "safe_budget_available": True,
             "report": "planner",
         }
