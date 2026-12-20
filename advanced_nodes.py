@@ -131,17 +131,20 @@ def _comfy_image_inference(
     if not isinstance(decoded, torch.Tensor) or decoded.ndim != 4 or decoded.shape[-1] != 3:
         raise RuntimeError("VAE decoder did not return a ComfyUI RGB IMAGE.")
 
+    tiled_summary = "enabled" if encode_tiled_used and decode_tiled_used else (
+        "partial" if encode_tiled_used or decode_tiled_used else "disabled"
+    )
     report = (
         f"Native batch preserved: {batch} image(s); sampler invoked once with seed={int(seed)}. "
-        f"VAE tiled encode={'on' if encode_tiled_used else 'off'}; "
+        f"VAE tiling={tiled_summary}; tiled encode={'on' if encode_tiled_used else 'off'}; "
         f"tiled decode={'on' if decode_tiled_used else 'off'}; "
         f"tile={tile_size}, overlap={tile_overlap}; "
-        f"device={plan['name']} ({plan['device']}).\\n"
+        f"device={plan['name']} ({plan['device']}).\n"
         + plan["report"]
     )
     if use_tiled_vae and not (encode_tiled_used and decode_tiled_used):
         report += (
-            "\\nA compatible tiled signature was unavailable for at least one VAE direction; "
+            "\nA compatible tiled signature was unavailable for at least one VAE direction; "
             "that direction used the VAE's standard method."
         )
     return decoded, report
