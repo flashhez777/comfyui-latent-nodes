@@ -14,8 +14,11 @@ spec.loader.exec_module(module)
 
 
 def test_estimates_video_token_grid_using_h3_public_compression_factors():
-    # ceil(1280/32) * ceil(720/32) * ceil(125/4) = 40 * 23 * 32
-    assert module.estimate_h3_video_tokens(1280, 720, 125) == 29440
+    # 125 requested frames snap to 141 (17k+5), yielding 42 temporal latents.
+    # Spatial tokens are ceil(1280/32) * ceil(720/32) = 40 * 23.
+    assert module.estimate_h3_video_tokens(1280, 720, 125) == 38640
+    assert module.align_h3_frames(125) == 141
+    assert module.h3_video_latent_frames(125) == 42
 
 
 def test_resolution_budget_scales_quadratically_to_attention_token_cap():
@@ -25,7 +28,7 @@ def test_resolution_budget_scales_quadratically_to_attention_token_cap():
     )
     estimated, budget = module.resolve_video_attention_budget(settings)
     assert estimated == 29440
-    assert math.isclose(budget, (16384 / 29440) ** 2, rel_tol=1e-12)
+    assert math.isclose(budget, (16384 / 38640) ** 2, rel_tol=1e-12)
 
 
 def test_dense_manual_mode_preserves_full_attention_even_when_estimate_is_large():
@@ -138,7 +141,7 @@ def test_node_composes_memory_and_sparse_policy(monkeypatch):
     assert plan.memory.kwargs["attention_v_memory"] == "chunk_scaled"
     assert plan.sparse.kwargs["video_budget"] < 1.0
     assert patched[0] is model
-    assert "29,440" in report
+    assert "38,640" in report
 
 
 def test_node_does_not_install_sparse_request_when_full_dense_budget_is_safe(monkeypatch):
@@ -165,3 +168,33 @@ def test_node_exposes_all_resolution_and_memory_controls():
         "early_dense_ramp", "activation_chunk_rows", "lower_attention_vram",
     }
     assert expected <= set(required)
+
+
+
+def test_recommends_h3_qkv_chunk_rows_from_comfyui_free_memory():
+    recommend = module.recommend_activation_chunk_rows
+    assert recommend(2 * 1024**3, reserve_mb=1024) == 256
+    assert recommend(8 * 1024**3, reserve_mb=1024) == 1024
+    assert recommend(16 * 1024**3, reserve_mb=1024) == 4096
+    assert recommend(None, reserve_mb=1024) == 2048
+
+
+def test_adaptive_chunk_settings_are_validated_and_reported():
+    settings = module.normalize_settings(
+        automatic_vram_chunking=True,
+        memory_reserve_mb=2048,
+    )
+    tokens, budget = module.resolve_video_attention_budget(settings)
+    report = module.format_report(settings, tokens, budget)
+    assert settings.automatic_vram_chunking is True
+    assert settings.memory_reserve_mb == 2048
+    assert "17k+5" in report
+    assert "automatic VRAM-aware chunking" in report
+
+
+def test_adaptive_chunk_can_be_disabled_to_preserve_manual_rows():
+    settings = module.normalize_settings(
+        automatic_vram_chunking=False,
+        activation_chunk_rows=4096,
+    )
+    assert settings.activation_chunk_rows == 4096
