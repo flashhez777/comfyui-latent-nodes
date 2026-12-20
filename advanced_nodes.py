@@ -19,7 +19,9 @@ if __package__:
         vae_spatial_compression,
         vae_temporal_compression_decode,
     )
-    from .hardware_ops import hardware_info, plan_vram_budget, plan_visual_token_budget
+    from .hardware_ops import (
+        hardware_info, plan_vram_budget, plan_visual_token_budget, plan_chunk_size,
+    )
     from .temporal_ops import temporal_reconstruct
     from .dlss_nr_backend import inspect_dlss_nr, run_dlss_nr
 else:  # pragma: no cover - direct local test import
@@ -32,7 +34,9 @@ else:  # pragma: no cover - direct local test import
         vae_spatial_compression,
         vae_temporal_compression_decode,
     )
-    from hardware_ops import hardware_info, plan_vram_budget, plan_visual_token_budget
+    from hardware_ops import (
+        hardware_info, plan_vram_budget, plan_visual_token_budget, plan_chunk_size,
+    )
     from temporal_ops import temporal_reconstruct
     from dlss_nr_backend import inspect_dlss_nr, run_dlss_nr
 
@@ -197,6 +201,9 @@ class FlashAutoVRAMManager:
                 "workload": (["low", "balanced", "heavy"],),
                 "reserve_mb": ("INT", {"default": 1536, "min": 0, "max": 262144}),
                 "safety_margin": ("FLOAT", {"default": 0.2, "min": 0.0, "max": 0.8, "step": 0.05}),
+                "apply_memory_caps": ("BOOLEAN", {"default": True}),
+                "ram_limit_percent": ("FLOAT", {"default": 50.0, "min": 0.0, "max": 100.0, "step": 1.0}),
+                "vram_limit_percent": ("FLOAT", {"default": 50.0, "min": 0.0, "max": 100.0, "step": 1.0}),
                 "max_visual_tokens": ("INT", {"default": 262144, "min": 0, "max": 2147483647, "step": 1024}),
                 "vae_scale": ("INT", {"default": 8, "min": 1, "max": 128}),
                 "latent_patch_size": ("INT", {"default": 1, "min": 1, "max": 32}),
@@ -225,11 +232,15 @@ class FlashAutoVRAMManager:
     def plan(
         self, width, height, frames, workload, reserve_mb, safety_margin,
         max_visual_tokens=262144, vae_scale=8, latent_patch_size=1,
-        token_policy="Preserve resolution",
+        token_policy="Preserve resolution", apply_memory_caps=True,
+        ram_limit_percent=50.0, vram_limit_percent=50.0,
     ):
         result = plan_vram_budget(
             width=width, height=height, frames=frames, workload=workload,
             reserve_mb=reserve_mb, safety_margin=safety_margin,
+            apply_memory_caps=apply_memory_caps,
+            ram_limit_percent=ram_limit_percent,
+            vram_limit_percent=vram_limit_percent,
         )
         token_plan = plan_visual_token_budget(
             width=width, height=height, frames=frames,
@@ -250,6 +261,67 @@ class FlashAutoVRAMManager:
             token_plan["recommended_width"], token_plan["recommended_height"],
             token_plan["recommended_frames"], token_plan["report"],
         )
+
+class FlashChunkSizeTuner:
+    """Recommend frame chunk size and overlap from current capped memory headroom."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "width": ("INT", {"default": 1920, "min": 1, "max": 32768}),
+                "height": ("INT", {"default": 1080, "min": 1, "max": 32768}),
+                "frames": ("INT", {"default": 24, "min": 1, "max": 100000}),
+                "workload": (["low", "balanced", "heavy"],),
+                "reserve_mb": ("INT", {"default": 1536, "min": 0, "max": 262144}),
+                "safety_margin": ("FLOAT", {"default": 0.2, "min": 0.0, "max": 0.8, "step": 0.05}),
+                "apply_memory_caps": ("BOOLEAN", {"default": True}),
+                "ram_limit_percent": ("FLOAT", {"default": 50.0, "min": 0.0, "max": 100.0, "step": 1.0}),
+                "vram_limit_percent": ("FLOAT", {"default": 50.0, "min": 0.0, "max": 100.0, "step": 1.0}),
+                "estimated_mb_per_frame": ("INT", {"default": 512, "min": 1, "max": 1048576}),
+                "minimum_chunk_size": ("INT", {"default": 1, "min": 1, "max": 512}),
+                "maximum_chunk_size": ("INT", {"default": 32, "min": 1, "max": 512}),
+                "overlap_percent": ("FLOAT", {"default": 10.0, "min": 0.0, "max": 50.0, "step": 1.0}),
+            }
+        }
+
+    RETURN_TYPES = ("INT", "INT", "INT", "INT", "INT", "STRING")
+    RETURN_NAMES = (
+        "chunk_size", "chunk_overlap", "chunk_count",
+        "usable_memory_mb", "estimated_chunk_memory_mb", "chunk_report",
+    )
+    FUNCTION = "tune"
+    CATEGORY = "Flash/Neural Rendering/Hardware"
+    DESCRIPTION = (
+        "Tune a frame chunk size using the Auto VRAM planner, RAM/VRAM occupancy ceilings "
+        "and a configurable working-set estimate per frame. Outputs integer chunk/overlap "
+        "settings and an estimate; wire them into downstream chunking nodes. This node "
+        "recommends settings only and does not allocate, lock, or split memory/data."
+    )
+
+    def tune(
+        self, width, height, frames, workload, reserve_mb, safety_margin,
+        apply_memory_caps=True, ram_limit_percent=50.0, vram_limit_percent=50.0,
+        estimated_mb_per_frame=512, minimum_chunk_size=1,
+        maximum_chunk_size=32, overlap_percent=10.0,
+    ):
+        result = plan_chunk_size(
+            width=width, height=height, frames=frames, workload=workload,
+            reserve_mb=reserve_mb, safety_margin=safety_margin,
+            apply_memory_caps=apply_memory_caps,
+            ram_limit_percent=ram_limit_percent,
+            vram_limit_percent=vram_limit_percent,
+            estimated_mb_per_frame=estimated_mb_per_frame,
+            minimum_chunk_size=minimum_chunk_size,
+            maximum_chunk_size=maximum_chunk_size,
+            overlap_percent=overlap_percent,
+        )
+        return (
+            result["chunk_size"], result["chunk_overlap"], result["chunk_count"],
+            result["usable_memory_mb"], result["estimated_chunk_memory_mb"],
+            result["report"],
+        )
+
 
 class FlashComfyModelRender:
     """Run real ComfyUI image-to-image inference with a connected diffusion model."""
@@ -619,6 +691,7 @@ class FlashVideoDiffusionSampler:
 
 NODE_CLASS_MAPPINGS = {
     "FlashAutoVRAMManager": FlashAutoVRAMManager,
+    "FlashChunkSizeTuner": FlashChunkSizeTuner,
     "FlashComfyModelRender": FlashComfyModelRender,
     "FlashNeuralRenderAuto": FlashNeuralRenderAuto,
     "FlashDLSSNRRuntimeStatus": FlashDLSSNRRuntimeStatus,
@@ -628,6 +701,7 @@ NODE_CLASS_MAPPINGS = {
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
     "FlashAutoVRAMManager": "Flash Auto VRAM Manager",
+    "FlashChunkSizeTuner": "Flash Chunk Size Tuner",
     "FlashComfyModelRender": "Flash ComfyUI Model Neural Render",
     "FlashNeuralRenderAuto": "Flash Neural Render (Auto GPU Backend)",
     "FlashDLSSNRRuntimeStatus": "Flash DLSS-NR Runtime Status",
