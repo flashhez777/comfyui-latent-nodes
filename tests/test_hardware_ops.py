@@ -12,6 +12,9 @@ def fake_device_info(vendor="NVIDIA", backend="cuda", free=8 * 1024**3, total=12
         "free_bytes": free,
         "total_bytes": total,
         "memory_source": "test fixture",
+        "ram_available_bytes": 24 * 1024**3,
+        "ram_total_bytes": 32 * 1024**3,
+        "ram_source": "test system RAM fixture",
         "is_nvidia_rtx50": vendor == "NVIDIA",
         "system": "TestOS",
         "python_bits": 64,
@@ -238,3 +241,184 @@ def test_comfy_memory_api_falls_back_to_torch_when_memory_methods_are_missing(mo
     monkeypatch.setattr(hardware_ops, "_memory_from_torch", lambda: fallback)
 
     assert hardware_ops._memory_from_comfy() == fallback
+
+
+
+def test_vram_plan_applies_50_percent_ram_and_vram_caps(monkeypatch):
+    info = fake_device_info(
+        "NVIDIA", "cuda", free=8 * 1024**3, total=12 * 1024**3
+    )
+    info.update({
+        "ram_available_bytes": 24 * 1024**3,
+        "ram_total_bytes": 32 * 1024**3,
+        "ram_source": "test system RAM fixture",
+    })
+    monkeypatch.setattr(hardware_ops, "hardware_info", lambda: info)
+    result = hardware_ops.plan_vram_budget(
+        width=1920, height=1080, frames=1, reserve_mb=0, safety_margin=0.0,
+        apply_memory_caps=True, ram_limit_percent=50, vram_limit_percent=50,
+    )
+    assert result["ram_cap_bytes"] == 16 * 1024**3
+    assert result["ram_headroom_bytes"] == 8 * 1024**3
+    assert result["vram_cap_bytes"] == int(12 * 1024**3 * 0.50)
+    assert result["vram_headroom_bytes"] == int(12 * 1024**3 * 0.50) - 4 * 1024**3
+    assert result["usable_bytes"] == result["vram_headroom_bytes"]
+    assert "RAM cap=50%" in result["report"]
+    assert "VRAM cap=50%" in result["report"]
+
+
+def test_vram_plan_uses_ram_ceiling_when_host_ram_is_the_active_device(monkeypatch):
+    info = fake_device_info(
+        "CPU", "cpu", free=12 * 1024**3, total=32 * 1024**3
+    )
+    info.update({
+        "ram_available_bytes": 12 * 1024**3,
+        "ram_total_bytes": 32 * 1024**3,
+        "ram_source": "test system RAM fixture",
+    })
+    monkeypatch.setattr(hardware_ops, "hardware_info", lambda: info)
+    result = hardware_ops.plan_vram_budget(
+        width=1920, height=1080, frames=24, reserve_mb=0, safety_margin=0.0,
+        apply_memory_caps=True, ram_limit_percent=50, vram_limit_percent=50,
+    )
+    assert result["usable_bytes"] == 0
+    assert result["ram_headroom_bytes"] == 0
+    assert "RAM cap=50%" in result["report"]
+    assert "CPU" in result["report"]
+
+
+def test_vram_plan_can_disable_percentage_caps_without_changing_legacy_budget(monkeypatch):
+    info = fake_device_info(
+        "NVIDIA", "cuda", free=8 * 1024**3, total=12 * 1024**3
+    )
+    info.update({
+        "ram_available_bytes": 24 * 1024**3,
+        "ram_total_bytes": 32 * 1024**3,
+        "ram_source": "test system RAM fixture",
+    })
+    monkeypatch.setattr(hardware_ops, "hardware_info", lambda: info)
+    result = hardware_ops.plan_vram_budget(
+        width=1920, height=1080, frames=1, reserve_mb=0, safety_margin=0.0,
+        apply_memory_caps=False, ram_limit_percent=50, vram_limit_percent=50,
+    )
+    assert result["usable_bytes"] == 8 * 1024**3
+    assert result["ram_cap_bytes"] is None
+    assert result["vram_cap_bytes"] is None
+    assert "percentage caps disabled" in result["report"]
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"ram_limit_percent": -1},
+    {"ram_limit_percent": 101},
+    {"vram_limit_percent": -1},
+    {"vram_limit_percent": 101},
+])
+def test_vram_plan_rejects_out_of_range_memory_caps(monkeypatch, kwargs):
+    monkeypatch.setattr(hardware_ops, "hardware_info", lambda: fake_device_info())
+    with pytest.raises(ValueError, match="between 0 and 100"):
+        hardware_ops.plan_vram_budget(
+            width=512, height=512, apply_memory_caps=True, **kwargs
+        )
+
+
+def test_system_ram_probe_reports_available_and_total_memory(monkeypatch):
+    import sys
+    import types
+
+    monkeypatch.setitem(
+        sys.modules, "psutil",
+        types.SimpleNamespace(
+            virtual_memory=lambda: types.SimpleNamespace(
+                available=6 * 1024**3, total=16 * 1024**3
+            )
+        )
+    )
+    available, total, source = hardware_ops._system_memory_info()
+    assert available == 6 * 1024**3
+    assert total == 16 * 1024**3
+    assert source == "psutil"
+
+
+
+def test_chunk_size_planner_uses_memory_caps_and_emits_overlap_and_count(monkeypatch):
+    info = fake_device_info(
+        "NVIDIA", "cuda", free=8 * 1024**3, total=12 * 1024**3
+    )
+    info.update({
+        "ram_available_bytes": 24 * 1024**3,
+        "ram_total_bytes": 32 * 1024**3,
+        "ram_source": "test system RAM fixture",
+    })
+    monkeypatch.setattr(hardware_ops, "hardware_info", lambda: info)
+    result = hardware_ops.plan_chunk_size(
+        width=1920, height=1080, frames=24, workload="balanced",
+        reserve_mb=0, safety_margin=0.0, apply_memory_caps=True,
+        ram_limit_percent=50, vram_limit_percent=50,
+        estimated_mb_per_frame=512, preferred_chunk_size=16,
+        maximum_chunk_size=16, overlap_percent=10,
+    )
+    assert result["usable_bytes"] == 2 * 1024**3
+    assert result["chunk_size"] == 2
+    assert result["chunk_overlap"] == 0
+    assert result["chunk_count"] == 12
+    assert result["estimated_chunk_memory_mb"] == 1024
+    assert result["recommended_frames"] == 2
+    assert "RAM cap=50%" in result["report"]
+    assert "VRAM cap=50%" in result["report"]
+
+
+def test_chunk_size_planner_clamps_to_requested_frames_and_maximum(monkeypatch):
+    info = fake_device_info(
+        "NVIDIA", "cuda", free=50 * 1024**3, total=64 * 1024**3
+    )
+    info.update({
+        "ram_available_bytes": 100 * 1024**3,
+        "ram_total_bytes": 128 * 1024**3,
+        "ram_source": "test system RAM fixture",
+    })
+    monkeypatch.setattr(hardware_ops, "hardware_info", lambda: info)
+    result = hardware_ops.plan_chunk_size(
+        width=1280, height=720, frames=5, workload="balanced",
+        reserve_mb=0, safety_margin=0.0,
+        estimated_mb_per_frame=64, preferred_chunk_size=16,
+        maximum_chunk_size=3, overlap_percent=25,
+    )
+    assert result["chunk_size"] == 3
+    assert result["chunk_overlap"] == 0
+    assert result["chunk_count"] == 2
+    assert result["estimated_chunk_memory_mb"] == 192
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"estimated_mb_per_frame": 0},
+    {"preferred_chunk_size": 0},
+    {"maximum_chunk_size": 0},
+    {"overlap_percent": -1},
+    {"overlap_percent": 51},
+])
+def test_chunk_size_planner_rejects_invalid_tuning_inputs(monkeypatch, kwargs):
+    monkeypatch.setattr(hardware_ops, "hardware_info", lambda: fake_device_info())
+    with pytest.raises(ValueError):
+        hardware_ops.plan_chunk_size(
+            width=512, height=512, frames=8, **kwargs
+        )
+
+
+def test_chunk_size_planner_uses_one_frame_minimum_when_no_safe_budget(monkeypatch):
+    info = fake_device_info(
+        "NVIDIA", "cuda", free=1024, total=12 * 1024**3
+    )
+    info.update({
+        "ram_available_bytes": 1024,
+        "ram_total_bytes": 32 * 1024**3,
+        "ram_source": "test system RAM fixture",
+    })
+    monkeypatch.setattr(hardware_ops, "hardware_info", lambda: info)
+    result = hardware_ops.plan_chunk_size(
+        width=1920, height=1080, frames=24, reserve_mb=0,
+        safety_margin=0.0, estimated_mb_per_frame=256,
+    )
+    assert result["chunk_size"] == 1
+    assert result["chunk_overlap"] == 0
+    assert result["chunk_count"] == 24
+    assert result["safe_budget_available"] is False

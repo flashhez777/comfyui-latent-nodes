@@ -195,3 +195,28 @@ def test_best_match_chunking_matches_dense_similarity_result():
 
     assert torch.allclose(chunked_values, dense_values, rtol=1e-5, atol=1e-6)
     assert torch.equal(chunked_indices, dense_indices)
+
+
+
+def test_model_token_merge_node_autogenerates_seed_without_api_seed_widget(monkeypatch):
+    import token_merging
+
+    calls = []
+    generated = 0x7FFFFFFFFFFFFFFF - 5
+    monkeypatch.setattr(
+        token_merging, "fresh_execution_seed",
+        lambda maximum=0xFFFFFFFFFFFFFFFF: generated,
+    )
+
+    def fake_apply(model, *, ratio, minimum_tokens, seed):
+        calls.append((model, ratio, minimum_tokens, seed))
+        return model, f"generated token merge seed={seed}"
+
+    monkeypatch.setattr(token_merging, "apply_token_merging", fake_apply)
+    model = FakeModelPatcher()
+    patched, report = token_merging.FlashTokenMergingModel().patch(
+        model, ratio=0.25, minimum_tokens=64,
+    )
+    assert patched is model
+    assert calls == [(model, 0.25, 64, generated)]
+    assert f"seed={generated}" in report

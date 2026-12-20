@@ -113,6 +113,7 @@ def test_comfy_image_model_inference_uses_correct_tiled_vae_units(monkeypatch):
 def test_auto_backend_falls_back_to_real_comfy_model(monkeypatch):
     image = torch.rand(1, 16, 20, 3)
     calls = []
+    monkeypatch.setattr(advanced_nodes, "fresh_execution_seed", lambda: 777)
     monkeypatch.setattr(
         advanced_nodes, "inspect_dlss_nr",
         lambda *args, **kwargs: {"ready": False, "report": "RTX 50 / runtime not available"},
@@ -129,13 +130,14 @@ def test_auto_backend_falls_back_to_real_comfy_model(monkeypatch):
     )
     node = advanced_nodes.FlashNeuralRenderAuto()
     out, report = node.render(
-        image, "Auto (DLSS NR if supported)", 1, 10, 4.0, "euler", "normal", 0.3,
+        image, "Auto (DLSS NR if supported)", 10, 4.0, "euler", "normal", 0.3,
         "Disabled", 0, 0.7, 0.8, 1.0, -1.0, False, depth=None, motion_vectors=None,
         model=FakeModel(), vae=FakeVAE(),
         positive=["positive"], negative=["negative"],
     )
     assert torch.equal(out, image)
     assert calls and "ComfyUI diffusion-model fallback" in report
+    assert calls[0]["seed"] == 777
     assert "RTX 50 / runtime not available" in report
 
 
@@ -161,10 +163,11 @@ def test_video_sampler_preserves_full_sequence_for_generic_model_window_modes(mo
     calls = []
     monkeypatch.setitem(sys.modules, "nodes", fake_nodes_module(calls))
     samples = torch.zeros(1, 4, 12, 4, 4)
+    monkeypatch.setattr(advanced_nodes, "fresh_execution_seed", lambda: 100)
     node = advanced_nodes.FlashVideoDiffusionSampler()
     result, report = node.sample(
         FakeModel(), ["positive"], ["negative"], {"samples": samples},
-        100, 4, 3.0, "euler", "normal", 0.5, "Manual window", 6, 2,
+        4, 3.0, "euler", "normal", 0.5, "Manual window", 6, 2,
     )
     assert result["samples"].shape == samples.shape
     assert torch.allclose(result["samples"], torch.full_like(samples, 0.1))
@@ -253,3 +256,124 @@ def test_video_vae_inference_uses_comfy_temporal_tiling_and_flattens_frames(monk
     }]
     assert "tiled encode=on" in report
     assert "tiled decode=on" in report
+
+
+
+def test_comfy_model_render_autogenerates_sampler_seed_without_seed_argument(monkeypatch):
+    image = torch.zeros(1, 8, 8, 3)
+    calls = []
+    monkeypatch.setattr(advanced_nodes, "fresh_execution_seed", lambda: 123456789)
+
+    def fake_inference(*args, **kwargs):
+        calls.append(kwargs)
+        return image.clone(), "native inference"
+
+    monkeypatch.setattr(advanced_nodes, "_comfy_image_inference", fake_inference)
+    monkeypatch.setattr(
+        advanced_nodes, "hardware_info",
+        lambda: {"name": "test device", "device": "cpu", "vendor": "CPU"},
+    )
+    result, report = advanced_nodes.FlashComfyModelRender().render(
+        image, FakeModel(), FakeVAE(), ["positive"], ["negative"],
+        4, 3.0, "euler", "normal", 0.35, "Disabled",
+    )
+    assert torch.equal(result, image)
+    assert calls[0]["seed"] == 123456789
+    assert "automatically generated" in report.lower()
+
+
+
+def test_auto_vram_manager_exposes_50_percent_ram_and_vram_overrides(monkeypatch):
+    required = advanced_nodes.FlashAutoVRAMManager.INPUT_TYPES()["required"]
+    assert required["apply_memory_caps"][0] == "BOOLEAN"
+    assert required["apply_memory_caps"][1]["default"] is True
+    assert required["ram_limit_percent"][1]["default"] == 50
+    assert required["vram_limit_percent"][1]["default"] == 50
+
+    calls = []
+    def plan(**kwargs):
+        calls.append(kwargs)
+        return {
+            "tile_size": 256, "tile_overlap": 32, "tile_batch": 1,
+            "video_window_frames": 4, "report": "memory plan",
+        }
+    monkeypatch.setattr(advanced_nodes, "plan_vram_budget", plan)
+    monkeypatch.setattr(advanced_nodes, "plan_visual_token_budget",
+        lambda **kwargs: {
+            "recommended_frames": 1, "estimated_tokens": 64,
+            "recommended_tokens": 64, "recommended_width": 64,
+            "recommended_height": 64, "report": "token plan",
+        })
+    result = advanced_nodes.FlashAutoVRAMManager().plan(
+        width=64, height=64, frames=1, workload="balanced", reserve_mb=512,
+        safety_margin=0.2, apply_memory_caps=True,
+        ram_limit_percent=50, vram_limit_percent=50,
+        max_visual_tokens=0, vae_scale=8, latent_patch_size=1,
+        token_policy="Preserve resolution",
+    )
+    assert calls[0]["apply_memory_caps"] is True
+    assert calls[0]["ram_limit_percent"] == 50
+    assert calls[0]["vram_limit_percent"] == 50
+    assert len(result) == 11
+
+
+
+def test_auto_vram_manager_passes_50_percent_ram_and_vram_defaults(monkeypatch):
+    required = advanced_nodes.FlashAutoVRAMManager.INPUT_TYPES()["required"]
+    assert required["ram_limit_percent"][1]["default"] == 50
+    assert required["vram_limit_percent"][1]["default"] == 50
+
+    calls = []
+    def plan(**kwargs):
+        calls.append(kwargs)
+        return {
+            "tile_size": 256, "tile_overlap": 32, "tile_batch": 1,
+            "video_window_frames": 4, "report": "memory plan",
+        }
+    monkeypatch.setattr(advanced_nodes, "plan_vram_budget", plan)
+    monkeypatch.setattr(advanced_nodes, "plan_visual_token_budget",
+        lambda **kwargs: {
+            "recommended_frames": 1, "estimated_tokens": 64,
+            "recommended_tokens": 64, "recommended_width": 64,
+            "recommended_height": 64, "report": "token plan",
+        })
+    result = advanced_nodes.FlashAutoVRAMManager().plan(
+        width=64, height=64, frames=1, workload="balanced", reserve_mb=512,
+        safety_margin=0.2, apply_memory_caps=True,
+        ram_limit_percent=50, vram_limit_percent=50,
+        max_visual_tokens=0, vae_scale=8, latent_patch_size=1,
+        token_policy="Preserve resolution",
+    )
+    assert calls[0]["ram_limit_percent"] == 50
+    assert calls[0]["vram_limit_percent"] == 50
+
+
+def test_chunk_size_tuner_exposes_composable_integer_outputs(monkeypatch):
+    required = advanced_nodes.FlashChunkSizeTuner.INPUT_TYPES()["required"]
+    assert required["apply_memory_caps"][1]["default"] is True
+    assert required["ram_limit_percent"][1]["default"] == 50
+    assert required["vram_limit_percent"][1]["default"] == 50
+    assert advanced_nodes.FlashChunkSizeTuner.RETURN_TYPES == (
+        "INT", "INT", "INT", "INT", "INT", "STRING"
+    )
+
+    calls = []
+    def plan(**kwargs):
+        calls.append(kwargs)
+        return {
+            "chunk_size": 4, "chunk_overlap": 1, "chunk_count": 7,
+            "usable_bytes": 1024**3, "usable_memory_mb": 1024,
+            "estimated_chunk_memory_mb": 1024,
+            "recommended_frames": 4, "safe_budget_available": True,
+            "report": "planner",
+        }
+    monkeypatch.setattr(advanced_nodes, "plan_chunk_size", plan)
+    outputs = advanced_nodes.FlashChunkSizeTuner().tune(
+        width=1920, height=1080, frames=24, workload="balanced",
+        reserve_mb=512, safety_margin=0.2, apply_memory_caps=True,
+        ram_limit_percent=50, vram_limit_percent=50,
+        estimated_mb_per_frame=256, preferred_chunk_size=16,
+        maximum_chunk_size=16, overlap_percent=25,
+    )
+    assert calls[0]["vram_limit_percent"] == 50
+    assert outputs[:5] == (4, 1, 7, 1024, 1024)

@@ -153,6 +153,8 @@ For GPUs that cannot use DLSS 5, use **Flash ComfyUI Model Neural Render** or **
 4. Choose seed, steps, CFG, sampler, scheduler and denoise strength.
 5. Set `vae_tiling` to Auto, Enabled or Disabled.
 
+Model-inference and model-patch nodes do not expose sampler/model seed widgets. They generate a fresh internal 64-bit execution seed (signed 64-bit for the token-merge partition) when invoked, avoiding seed-widget dependencies in API-format workflows; the effective seed is included in execution reports where applicable. The dedicated **Flash Latent Noise** node retains its explicit seed because reproducible latent-noise generation is its primary function.
+
 The node prefers the installed ComfyUI `common_ksampler`, falls back to the registered core `KSampler.sample` node when needed, and uses the connected VAE APIs. When a connected VAE advertises ComfyUI's 3D video latent capability (`latent_dim == 3`) and tiled VAE execution is active, tiled encode passes the core temporal tile contract; tiled decode reads the VAE's temporal compression ratio and converts the default frame tile/overlap into latent-time units. A 5D video decode result `[B,T,H,W,C]` is flattened to the standard ComfyUI IMAGE batch `[B*T,H,W,C]`. Image VAEs do not receive video-only arguments. ComfyUI remains responsible for model placement, supported precision, memory offload and the actual accelerator. The optional ControlNet path passes its control image into ComfyUI's ControlNet application API; merely connecting a depth IMAGE without a compatible ControlNet does not make the diffusion model depth-aware by itself.
 
 The automatic backend does not create a model for you. It requires a real connected ComfyUI model and conditioning when the NVIDIA bridge is not selected. This is general ComfyUI model inference, not NVIDIA DLSS.
@@ -163,10 +165,15 @@ The automatic backend does not create a model for you. It requires a real connec
 
 The model-inference path uses the VRAM recommendations to:
 
-- preserve the complete input image batch, original seed and conditioning objects for one native KSampler call;
+- preserve the complete input image batch, internally generated execution seed and conditioning objects for one native KSampler call;
 - use tiled VAE encode/decode when selected and supported by the connected VAE;
 - keep memory planning advisory and let ComfyUI manage model offload;
 - report the selected tile dimensions, overlap and detected device.
+
+
+**Memory ceilings:** the default planner limits recommended additional allocation so total occupancy stays at or below **50% of detected system RAM and 50% of detected VRAM**. It calculates each ceiling as a percentage of total capacity minus memory already in use, then also respects the normal free-memory estimate, reserve and safety margin. The controls can be overridden independently or disabled. Missing host-RAM telemetry is reported as unavailable; it is not guessed. These are planning limits, not OS-level hard locks, reservations, or allocator enforcement. ComfyUI remains responsible for actual placement/offload.
+
+**Flash Chunk Size Tuner** outputs chunk_size, chunk_overlap, chunk_count, usable-memory MiB and estimated per-chunk memory. It combines the current RAM/VRAM-limited budget with the planner's temporal window and a configurable estimated working set per frame. Connect its integer outputs to the corresponding downstream chunk/window controls. The working-set estimate is adjustable because different models, precision, attention kernels, adapters and control branches have different memory costs. If the measured budget cannot cover even one estimated frame, it emits a one-frame minimum and marks that fallback in its report; it cannot guarantee that a run will avoid OOM.
 
 The manager separately computes the visual-token estimate and outputs recommended dimensions/frame count. The planner subtracts a configurable safety margin and memory reserve. Its estimate cannot know every model's activation size, allocator fragmentation, custom nodes, adapters, ControlNet weights or runtime copies. It is not a hard VRAM reservation or a guarantee against out-of-memory errors. When the connected VAE does not provide tiled methods, the node falls back to its standard encode/decode methods and reports that fact.
 

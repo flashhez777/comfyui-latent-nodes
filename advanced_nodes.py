@@ -5,6 +5,11 @@ import math
 import torch
 
 if __package__:
+    from .execution_seed import fresh_execution_seed
+else:  # pragma: no cover - direct local test import
+    from execution_seed import fresh_execution_seed
+
+if __package__:
     from .comfy_compat import (
         apply_controlnet as _apply_controlnet,
         decode_vae,
@@ -14,7 +19,9 @@ if __package__:
         vae_spatial_compression,
         vae_temporal_compression_decode,
     )
-    from .hardware_ops import hardware_info, plan_vram_budget, plan_visual_token_budget
+    from .hardware_ops import (
+        hardware_info, plan_vram_budget, plan_visual_token_budget, plan_chunk_size,
+    )
     from .temporal_ops import temporal_reconstruct
     from .dlss_nr_backend import inspect_dlss_nr, run_dlss_nr
 else:  # pragma: no cover - direct local test import
@@ -27,7 +34,9 @@ else:  # pragma: no cover - direct local test import
         vae_spatial_compression,
         vae_temporal_compression_decode,
     )
-    from hardware_ops import hardware_info, plan_vram_budget, plan_visual_token_budget
+    from hardware_ops import (
+        hardware_info, plan_vram_budget, plan_visual_token_budget, plan_chunk_size,
+    )
     from temporal_ops import temporal_reconstruct
     from dlss_nr_backend import inspect_dlss_nr, run_dlss_nr
 
@@ -192,6 +201,9 @@ class FlashAutoVRAMManager:
                 "workload": (["low", "balanced", "heavy"],),
                 "reserve_mb": ("INT", {"default": 1536, "min": 0, "max": 262144}),
                 "safety_margin": ("FLOAT", {"default": 0.2, "min": 0.0, "max": 0.8, "step": 0.05}),
+                "apply_memory_caps": ("BOOLEAN", {"default": True}),
+                "ram_limit_percent": ("FLOAT", {"default": 50.0, "min": 0.0, "max": 100.0, "step": 1.0}),
+                "vram_limit_percent": ("FLOAT", {"default": 50.0, "min": 0.0, "max": 100.0, "step": 1.0}),
                 "max_visual_tokens": ("INT", {"default": 262144, "min": 0, "max": 2147483647, "step": 1024}),
                 "vae_scale": ("INT", {"default": 8, "min": 1, "max": 128}),
                 "latent_patch_size": ("INT", {"default": 1, "min": 1, "max": 32}),
@@ -220,11 +232,15 @@ class FlashAutoVRAMManager:
     def plan(
         self, width, height, frames, workload, reserve_mb, safety_margin,
         max_visual_tokens=262144, vae_scale=8, latent_patch_size=1,
-        token_policy="Preserve resolution",
+        token_policy="Preserve resolution", apply_memory_caps=True,
+        ram_limit_percent=50.0, vram_limit_percent=50.0,
     ):
         result = plan_vram_budget(
             width=width, height=height, frames=frames, workload=workload,
             reserve_mb=reserve_mb, safety_margin=safety_margin,
+            apply_memory_caps=apply_memory_caps,
+            ram_limit_percent=ram_limit_percent,
+            vram_limit_percent=vram_limit_percent,
         )
         token_plan = plan_visual_token_budget(
             width=width, height=height, frames=frames,
@@ -246,6 +262,67 @@ class FlashAutoVRAMManager:
             token_plan["recommended_frames"], token_plan["report"],
         )
 
+class FlashChunkSizeTuner:
+    """Recommend frame chunk size and overlap from current capped memory headroom."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "width": ("INT", {"default": 1920, "min": 1, "max": 32768}),
+                "height": ("INT", {"default": 1080, "min": 1, "max": 32768}),
+                "frames": ("INT", {"default": 24, "min": 1, "max": 100000}),
+                "workload": (["low", "balanced", "heavy"],),
+                "reserve_mb": ("INT", {"default": 1536, "min": 0, "max": 262144}),
+                "safety_margin": ("FLOAT", {"default": 0.2, "min": 0.0, "max": 0.8, "step": 0.05}),
+                "apply_memory_caps": ("BOOLEAN", {"default": True}),
+                "ram_limit_percent": ("FLOAT", {"default": 50.0, "min": 0.0, "max": 100.0, "step": 1.0}),
+                "vram_limit_percent": ("FLOAT", {"default": 50.0, "min": 0.0, "max": 100.0, "step": 1.0}),
+                "estimated_mb_per_frame": ("INT", {"default": 512, "min": 1, "max": 1048576}),
+                "preferred_chunk_size": ("INT", {"default": 16, "min": 1, "max": 512}),
+                "maximum_chunk_size": ("INT", {"default": 32, "min": 1, "max": 512}),
+                "overlap_percent": ("FLOAT", {"default": 10.0, "min": 0.0, "max": 50.0, "step": 1.0}),
+            }
+        }
+
+    RETURN_TYPES = ("INT", "INT", "INT", "INT", "INT", "STRING")
+    RETURN_NAMES = (
+        "chunk_size", "chunk_overlap", "chunk_count",
+        "usable_memory_mb", "estimated_chunk_memory_mb", "chunk_report",
+    )
+    FUNCTION = "tune"
+    CATEGORY = "Flash/Neural Rendering/Hardware"
+    DESCRIPTION = (
+        "Tune a frame chunk size using the Auto VRAM planner, RAM/VRAM occupancy ceilings "
+        "and a configurable working-set estimate per frame. Outputs integer chunk/overlap "
+        "settings and an estimate; wire them into downstream chunking nodes. This node "
+        "recommends settings only and does not allocate, lock, or split memory/data."
+    )
+
+    def tune(
+        self, width, height, frames, workload, reserve_mb, safety_margin,
+        apply_memory_caps=True, ram_limit_percent=50.0, vram_limit_percent=50.0,
+        estimated_mb_per_frame=512, preferred_chunk_size=16,
+        maximum_chunk_size=32, overlap_percent=10.0,
+    ):
+        result = plan_chunk_size(
+            width=width, height=height, frames=frames, workload=workload,
+            reserve_mb=reserve_mb, safety_margin=safety_margin,
+            apply_memory_caps=apply_memory_caps,
+            ram_limit_percent=ram_limit_percent,
+            vram_limit_percent=vram_limit_percent,
+            estimated_mb_per_frame=estimated_mb_per_frame,
+            preferred_chunk_size=preferred_chunk_size,
+            maximum_chunk_size=maximum_chunk_size,
+            overlap_percent=overlap_percent,
+        )
+        return (
+            result["chunk_size"], result["chunk_overlap"], result["chunk_count"],
+            result["usable_memory_mb"], result["estimated_chunk_memory_mb"],
+            result["report"],
+        )
+
+
 class FlashComfyModelRender:
     """Run real ComfyUI image-to-image inference with a connected diffusion model."""
 
@@ -259,7 +336,6 @@ class FlashComfyModelRender:
                 "vae": ("VAE",),
                 "positive": ("CONDITIONING",),
                 "negative": ("CONDITIONING",),
-                "seed": ("INT", {"default": 0, "min": 0, "max": 0xffffffffffffffff}),
                 "steps": ("INT", {"default": 20, "min": 1, "max": 200}),
                 "cfg": ("FLOAT", {"default": 5.0, "min": 0.0, "max": 30.0, "step": 0.1}),
                 "sampler_name": (samplers,),
@@ -286,10 +362,11 @@ class FlashComfyModelRender:
     )
 
     def render(
-        self, image, model, vae, positive, negative, seed, steps, cfg,
+        self, image, model, vae, positive, negative, steps, cfg,
         sampler_name, scheduler, denoise, vae_tiling, control_net=None, control_image=None,
         control_strength=0.7, control_start=0.0, control_end=1.0,
     ):
+        seed = fresh_execution_seed()
         result, memory_report = _comfy_image_inference(
             image, model, vae, positive, negative,
             seed=seed, steps=steps, cfg=cfg, sampler_name=sampler_name,
@@ -302,7 +379,7 @@ class FlashComfyModelRender:
         report = (
             "Backend: ComfyUI model inference (VAE encode -> native KSampler -> VAE decode)\n"
             f"Device: {info['name']} ({info['device']}); vendor={info['vendor']}\n"
-            f"Sampler: {sampler_name}/{scheduler}; steps={steps}; CFG={cfg}; denoise={denoise}\n"
+            f"Sampler: {sampler_name}/{scheduler}; steps={steps}; CFG={cfg}; denoise={denoise}; seed automatically generated\n"
             f"ControlNet: {'enabled' if control_net is not None else 'not connected'}\n"
             "Model placement, precision and offload remain controlled by ComfyUI.\n"
             + memory_report
@@ -320,7 +397,6 @@ class FlashNeuralRenderAuto:
             "required": {
                 "image": ("IMAGE",),
                 "backend": (["Auto (DLSS NR if supported)", "NVIDIA DLSS NR only", "ComfyUI model only"],),
-                "seed": ("INT", {"default": 0, "min": 0, "max": 0xffffffffffffffff}),
                 "steps": ("INT", {"default": 20, "min": 1, "max": 200}),
                 "cfg": ("FLOAT", {"default": 5.0, "min": 0.0, "max": 30.0, "step": 0.1}),
                 "sampler_name": (samplers,),
@@ -358,7 +434,7 @@ class FlashNeuralRenderAuto:
     )
 
     def render(
-        self, image, backend, seed, steps, cfg, sampler_name, scheduler, denoise,
+        self, image, backend, steps, cfg, sampler_name, scheduler, denoise,
         vae_tiling, style, style_strength, intensity, local_structure, skin_structure,
         depth_inverted, runtime_config="", depth=None, motion_vectors=None,
         effect_mask=None, model=None, vae=None, positive=None, negative=None,
@@ -388,6 +464,7 @@ class FlashNeuralRenderAuto:
 
         if control_image is None:
             control_image = depth
+        seed = fresh_execution_seed()
         result, memory_report = _comfy_image_inference(
             image, model, vae, positive, negative, seed=seed, steps=steps,
             cfg=cfg, sampler_name=sampler_name, scheduler=scheduler,
@@ -551,7 +628,6 @@ class FlashVideoDiffusionSampler:
                 "positive": ("CONDITIONING",),
                 "negative": ("CONDITIONING",),
                 "latent_image": ("LATENT",),
-                "seed": ("INT", {"default": 0, "min": 0, "max": 0xffffffffffffffff}),
                 "steps": ("INT", {"default": 20, "min": 1, "max": 200}),
                 "cfg": ("FLOAT", {"default": 5.0, "min": 0.0, "max": 30.0, "step": 0.1}),
                 "sampler_name": (samplers,),
@@ -576,7 +652,7 @@ class FlashVideoDiffusionSampler:
     )
 
     def sample(
-        self, model, positive, negative, latent_image, seed, steps, cfg,
+        self, model, positive, negative, latent_image, steps, cfg,
         sampler_name, scheduler, denoise, window_mode, window_frames, overlap_frames,
     ):
         if not isinstance(latent_image, dict) or not isinstance(latent_image.get("samples"), torch.Tensor):
@@ -590,7 +666,9 @@ class FlashVideoDiffusionSampler:
             raise ValueError(f"Unknown window_mode: {window_mode!r}.")
 
         # The sampler receives exactly one complete latent and the original
-        # conditioning. Do not slice noise masks or invent per-window seeds.
+        # conditioning. A fresh seed is generated internally so this node does
+        # not require a seed widget in API-format workflows.
+        seed = fresh_execution_seed()
         out = _unwrap_ksampler_result(run_common_ksampler(
             model, int(seed), int(steps), float(cfg), sampler_name, scheduler,
             positive, negative, latent_image, denoise=float(denoise),
@@ -606,13 +684,14 @@ class FlashVideoDiffusionSampler:
             )
         return (
             out,
-            f"Video sampler: native full sequence; {frames} frames; seed={int(seed)}. "
+            f"Video sampler: native full sequence; {frames} frames; automatically generated seed={int(seed)}. "
             f"{note} Model execution and placement remain under ComfyUI control.",
         )
 
 
 NODE_CLASS_MAPPINGS = {
     "FlashAutoVRAMManager": FlashAutoVRAMManager,
+    "FlashChunkSizeTuner": FlashChunkSizeTuner,
     "FlashComfyModelRender": FlashComfyModelRender,
     "FlashNeuralRenderAuto": FlashNeuralRenderAuto,
     "FlashDLSSNRRuntimeStatus": FlashDLSSNRRuntimeStatus,
@@ -622,6 +701,7 @@ NODE_CLASS_MAPPINGS = {
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
     "FlashAutoVRAMManager": "Flash Auto VRAM Manager",
+    "FlashChunkSizeTuner": "Flash Chunk Size Tuner",
     "FlashComfyModelRender": "Flash ComfyUI Model Neural Render",
     "FlashNeuralRenderAuto": "Flash Neural Render (Auto GPU Backend)",
     "FlashDLSSNRRuntimeStatus": "Flash DLSS-NR Runtime Status",

@@ -6,6 +6,11 @@ import contextvars
 import math
 from typing import Callable, Optional
 
+if __package__:
+    from .execution_seed import fresh_execution_seed
+else:  # pragma: no cover - direct local test import
+    from execution_seed import fresh_execution_seed
+
 import torch
 
 
@@ -381,10 +386,6 @@ class FlashTokenMergingModel:
                     "default": 1024, "min": 64, "max": 262144, "step": 64,
                     "tooltip": "Only merge eligible 2D feature maps at or above this token count.",
                 }),
-                "seed": ("INT", {
-                    "default": 0, "min": 0, "max": 9223372036854775807,
-                    "tooltip": "Independent deterministic seed for the spatial merge partition; does not consume the sampler RNG.",
-                }),
             }
         }
 
@@ -394,11 +395,16 @@ class FlashTokenMergingModel:
     CATEGORY = "Flash/Performance/Token Reduction"
     DESCRIPTION = (
         "Clone a ComfyUI model and reduce eligible 2D self-attention query tokens using "
-        "deterministic ToMe-style merging. Connect the MODEL output to the sampler. "
+        "per-execution randomized ToMe-style merging. Its partition seed is generated "
+        "internally for API compatibility. Connect the MODEL output to the sampler. "
         "Video and non-spatial sequence layouts are left unchanged."
     )
 
-    def patch(self, model, ratio=0.3, minimum_tokens=1024, seed=0):
+    def patch(self, model, ratio=0.3, minimum_tokens=1024):
+        # The ComfyUI API input schema no longer exposes a model seed widget.
+        # Keep the merge partition deterministic within this execution using an
+        # automatically generated, signed-64-bit-compatible seed.
+        seed = fresh_execution_seed(maximum=0x7FFFFFFFFFFFFFFF)
         patched, report = apply_token_merging(
             model, ratio=ratio, minimum_tokens=minimum_tokens, seed=seed,
         )

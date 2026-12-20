@@ -2,7 +2,7 @@ from nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 
 
 def test_all_nodes_are_registered_with_display_names():
-    assert len(NODE_CLASS_MAPPINGS) == 39
+    assert len(NODE_CLASS_MAPPINGS) == 40
     assert set(NODE_CLASS_MAPPINGS) == set(NODE_DISPLAY_NAME_MAPPINGS)
 
 
@@ -68,7 +68,8 @@ def test_flash_token_merging_model_patch_is_registered():
     assert "FlashTokenMergingModel" in NODE_CLASS_MAPPINGS
     node = NODE_CLASS_MAPPINGS["FlashTokenMergingModel"]
     required = node.INPUT_TYPES()["required"]
-    assert {"model", "ratio", "minimum_tokens", "seed"} <= set(required)
+    assert {"model", "ratio", "minimum_tokens"} <= set(required)
+    assert "seed" not in required
     assert node.RETURN_TYPES == ("MODEL", "STRING")
 
 
@@ -168,3 +169,28 @@ def test_universal_multi_connector_allows_unconnected_optional_ports():
     result = node.forward(value_b=payload)
     assert result == (None, payload, None)
     assert result[1] is payload
+
+
+def test_model_related_nodes_do_not_expose_seed_widgets_to_comfy_api():
+    model_nodes = (
+        "FlashComfyModelRender",
+        "FlashNeuralRenderAuto",
+        "FlashVideoDiffusionSampler",
+        "FlashTokenMergingModel",
+    )
+    for node_id in model_nodes:
+        required = NODE_CLASS_MAPPINGS[node_id].INPUT_TYPES()["required"]
+        assert "seed" not in required, f"{node_id} still exposes a seed widget"
+
+    # Explicit reproducibility remains available for latent-only noise operations.
+    assert "seed" in NODE_CLASS_MAPPINGS["FlashLatentNoise"].INPUT_TYPES()["required"]
+
+
+
+def test_flash_chunk_size_tuner_is_registered_as_a_comfyui_node():
+    assert "FlashChunkSizeTuner" in NODE_CLASS_MAPPINGS
+    node = NODE_CLASS_MAPPINGS["FlashChunkSizeTuner"]
+    assert node.RETURN_NAMES == (
+        "chunk_size", "chunk_overlap", "chunk_count",
+        "usable_memory_mb", "estimated_chunk_memory_mb", "chunk_report",
+    )
