@@ -168,3 +168,18 @@ def test_universal_multi_connector_allows_unconnected_optional_ports():
     result = node.forward(value_b=payload)
     assert result == (None, payload, None)
     assert result[1] is payload
+
+
+def test_model_related_nodes_do_not_expose_seed_widgets_to_comfy_api():
+    model_nodes = (
+        "FlashComfyModelRender",
+        "FlashNeuralRenderAuto",
+        "FlashVideoDiffusionSampler",
+        "FlashTokenMergingModel",
+    )
+    for node_id in model_nodes:
+        required = NODE_CLASS_MAPPINGS[node_id].INPUT_TYPES()["required"]
+        assert "seed" not in required, f"{node_id} still exposes a seed widget"
+
+    # Explicit reproducibility remains available for latent-only noise operations.
+    assert "seed" in NODE_CLASS_MAPPINGS["FlashLatentNoise"].INPUT_TYPES()["required"]
