@@ -189,3 +189,38 @@ def test_rescale_latent_rejects_invalid_settings(kwargs):
 
     with pytest.raises((TypeError, ValueError)):
         rescale_latent(lat(torch.ones(1, 4, 8, 8)), **kwargs)
+
+
+def test_normalize_small_fp16_latents_uses_stable_accumulation():
+    samples = torch.full((1, 4, 8, 8), 1e-5, dtype=torch.float16)
+    result = normalize_latent({"samples": samples}, target_rms=1.0)["samples"]
+    assert result.dtype == torch.float16
+    assert torch.isfinite(result).all()
+    assert torch.allclose(result.float().square().mean().sqrt(), torch.tensor(1.0), atol=2e-3)
+
+
+def test_resolve_vae_scale_uses_encode_compression_method_on_legacy_wrappers():
+    from latent_ops import resolve_vae_spatial_scale
+
+    class MethodOnlyVAE:
+        def spacial_compression_encode(self):
+            return 16
+
+    assert resolve_vae_spatial_scale(MethodOnlyVAE(), fallback=8) == 16
+
+
+def test_rescale_video_noise_mask_keeps_temporal_dimension_and_batch():
+    from latent_ops import rescale_latent
+
+    samples = torch.ones(2, 4, 3, 8, 16)
+    noise_mask = torch.zeros(2, 1, 3, 8, 16)
+    noise_mask[:, :, 1] = 1
+    result = rescale_latent(
+        {"samples": samples, "noise_mask": noise_mask},
+        target_width=64, target_height=64, vae_scale=8,
+        fit_mode="stretch", interpolation="nearest",
+    )
+    assert result["samples"].shape == (2, 4, 3, 8, 8)
+    assert result["noise_mask"].shape == (2, 1, 3, 8, 8)
+    assert torch.equal(result["noise_mask"][:, :, 0], torch.zeros(2, 1, 8, 8))
+    assert torch.equal(result["noise_mask"][:, :, 1], torch.ones(2, 1, 8, 8))

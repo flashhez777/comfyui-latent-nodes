@@ -74,3 +74,36 @@ def test_temporal_reconstruction_validates_controls():
         assert "strength" in str(exc)
     else:
         raise AssertionError("invalid strength should raise ValueError")
+
+
+def test_pixel_displacement_flow_scales_vectors_when_resized():
+    from temporal_ops import _flow
+
+    source = torch.ones(2, 4, 8, 2)
+    result = _flow(
+        source, batch=2, height=8, width=16,
+        device=torch.device("cpu"), encoding="pixel displacement",
+    )
+    assert torch.allclose(result[:, 0], torch.full((2, 8, 16), 2.0))
+    assert torch.allclose(result[:, 1], torch.full((2, 8, 16), 2.0))
+
+
+def test_normalized_flow_is_not_double_scaled_when_resized():
+    from temporal_ops import _flow
+
+    source = torch.full((2, 4, 8, 2), 0.75)
+    result = _flow(
+        source, batch=2, height=8, width=16,
+        device=torch.device("cpu"), encoding="0.5-centered normalized",
+    )
+    assert torch.allclose(result[:, 0], torch.full((2, 8, 16), 8.0))
+    assert torch.allclose(result[:, 1], torch.full((2, 8, 16), 4.0))
+
+
+def test_temporal_reconstruction_preserves_input_floating_dtype():
+    frames = torch.rand(3, 8, 8, 3, dtype=torch.float64)
+    result = temporal_reconstruct(frames, strength=0.25, motion_vectors=None)
+    assert result.dtype == frames.dtype
+    assert result.device == frames.device
+    assert result.shape == frames.shape
+    assert torch.isfinite(result).all()

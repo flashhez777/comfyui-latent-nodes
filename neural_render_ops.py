@@ -51,6 +51,11 @@ def _resize_nchw(image: torch.Tensor, height: int, width: int, mode: str = "bili
     kwargs: dict[str, Any] = {"size": (height, width), "mode": mode}
     if mode in {"bilinear", "bicubic"}:
         kwargs["align_corners"] = False
+    # CPU interpolation kernels are not equally available for all low-precision
+    # dtypes across supported PyTorch builds. Use a safe accumulator and restore
+    # the caller's dtype after the resize.
+    if image.device.type == "cpu" and image.dtype in {torch.float16, torch.bfloat16}:
+        return F.interpolate(image.float(), **kwargs).to(dtype=image.dtype)
     return F.interpolate(image, **kwargs)
 
 
@@ -136,6 +141,13 @@ def prepare_neural_render(
                           device=device, channels=(3,), default=work_frame.clone())
     flow_guide = _guide(motion_vectors, name="motion_vectors", batch=batch, height=target_h,
                         width=target_w, device=device, channels=(2,), default=zero2)
+    if motion_vectors is not None:
+        # The prep socket documents motion vectors as backward pixel displacement.
+        # When the working image is reduced, scale vector magnitudes into the
+        # destination pixel grid as well as resampling their spatial field.
+        flow_guide = flow_guide.clone()
+        flow_guide[..., 0] *= target_w / max(int(motion_vectors.shape[2]), 1)
+        flow_guide[..., 1] *= target_h / max(int(motion_vectors.shape[1]), 1)
     flow_guide = torch.cat((flow_guide, torch.zeros_like(flow_guide[..., :1])), dim=-1)
 
     source_mask = _mask_nchw(region_mask, batch, original_h, original_w, device)
@@ -190,14 +202,20 @@ def composite_neural_render(
     source_nchw = _to_nchw(source)
     mask_src = mask if mask is not None else context.get("mask")
     blend_mask = _mask_nchw(mask_src, source.shape[0], height, width, source.device)
-    base = torch.lerp(source_nchw, generated_nchw, blend_mask * tone)
+    compute_dtype = torch.float64 if source.dtype == torch.float64 else torch.float32
+    source_work = source_nchw.to(dtype=compute_dtype)
+    generated_work = generated_nchw.to(dtype=compute_dtype)
+    blend_work = blend_mask.to(dtype=compute_dtype)
+    base = torch.lerp(source_work, generated_work, blend_work * tone)
 
     if structure > 0:
         kernel = radius * 2 + 1
-        low_frequency = F.avg_pool2d(source_nchw, kernel, stride=1, padding=radius, count_include_pad=False)
-        high_frequency = source_nchw - low_frequency
-        base = base + high_frequency * (blend_mask * structure)
-    return _to_nhwc(base.clamp(0, 1))
+        low_frequency = F.avg_pool2d(
+            source_work, kernel, stride=1, padding=radius, count_include_pad=False
+        )
+        high_frequency = source_work - low_frequency
+        base = base + high_frequency * (blend_work * structure)
+    return _to_nhwc(base.clamp(0, 1).to(dtype=source.dtype))
 
 
 def temporal_stabilize(
@@ -208,12 +226,19 @@ def temporal_stabilize(
     strength: float = 0.25,
 ) -> torch.Tensor:
     """Causally smooth an IMAGE frame batch; optional flow is backward pixel displacement."""
+    if not isinstance(frames, torch.Tensor):
+        raise TypeError("frames must be a ComfyUI IMAGE tensor.")
+    output_dtype = frames.dtype if frames.is_floating_point() else torch.float32
     frames = _image(frames, name="frames", channels=(3,))
+    # Keep grid_sample and interpolation portable on CPU for FP16/BF16 IMAGE
+    # tensors; output is converted back to the original floating dtype.
+    if frames.dtype in {torch.float16, torch.bfloat16}:
+        frames = frames.float()
     strength = float(strength)
     if not math.isfinite(strength) or not 0 <= strength <= 1:
         raise ValueError("strength must be between 0 and 1.")
     if frames.shape[0] < 2 or strength == 0:
-        return frames.clone()
+        return frames.to(dtype=output_dtype).clone()
     batch, height, width, _ = frames.shape
     flow = None
     if motion_vectors is not None:
@@ -251,7 +276,7 @@ def temporal_stabilize(
         weight = mask_tensor[index:index + 1] * strength
         current = source[index:index + 1]
         output.append(torch.lerp(current, aligned, weight))
-    return _to_nhwc(torch.cat(output, dim=0).clamp(0, 1))
+    return _to_nhwc(torch.cat(output, dim=0).clamp(0, 1)).to(dtype=output_dtype)
 
 
 def _tile_starts(length: int, tile: int, overlap: int) -> list[int]:

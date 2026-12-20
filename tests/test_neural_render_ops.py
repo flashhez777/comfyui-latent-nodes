@@ -121,3 +121,37 @@ def test_tile_split_validates_overlap_and_layout():
     tiles, layout = split_image_tiles(torch.rand(1, 64, 64, 3), tile_size=128, overlap=0)
     with pytest.raises(ValueError, match="tile count"):
         merge_image_tiles(tiles.repeat(2, 1, 1, 1), layout)
+
+
+def test_prepare_scales_pixel_flow_vectors_to_the_reduced_render_grid():
+    frame = torch.zeros(1, 64, 96, 3)
+    flow = torch.ones(1, 64, 96, 2)
+    result = prepare_neural_render(
+        frame, motion_vectors=flow, render_scale=0.5, alignment=1,
+    )
+    flow_guide = result[4]
+    assert flow_guide.shape == (1, 32, 48, 3)
+    assert torch.allclose(flow_guide[..., 0], torch.full((1, 32, 48), 0.5))
+    assert torch.allclose(flow_guide[..., 1], torch.full((1, 32, 48), 0.5))
+
+
+def test_temporal_stabilize_uses_supported_compute_dtype_and_preserves_fp16():
+    frames = torch.rand(3, 8, 8, 3, dtype=torch.float16)
+    flow = torch.zeros(3, 8, 8, 2, dtype=torch.float16)
+    result = temporal_stabilize(frames, motion_vectors=flow, strength=0.25)
+    assert result.dtype == frames.dtype
+    assert result.device == frames.device
+    assert result.shape == frames.shape
+    assert torch.isfinite(result).all()
+
+
+def test_neural_render_composite_preserves_fp16_cpu_output():
+    frame = torch.rand(1, 24, 24, 3, dtype=torch.float16)
+    context = prepare_neural_render(frame)[-1]
+    generated = torch.zeros_like(frame)
+    result = composite_neural_render(
+        context, generated, tone_intensity=1.0, structure_intensity=0.2
+    )
+    assert result.dtype == frame.dtype
+    assert result.device == frame.device
+    assert torch.isfinite(result).all()
