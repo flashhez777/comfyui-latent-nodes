@@ -127,15 +127,121 @@ class FlashMemoryReclaimer:
         )
 
 
+
+class FlashComfyMemoryDiagnostics:
+    """Read ComfyUI's live memory-management state without changing it."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {}}
+
+    RETURN_TYPES = ("STRING", "STRING")
+    RETURN_NAMES = ("memory_report", "memory_policy_report")
+    FUNCTION = "inspect"
+    CATEGORY = "Flash/Neural Rendering/Hardware"
+    DESCRIPTION = (
+        "Read ComfyUI model_management free/total memory, PyTorch allocator "
+        "accounting, VRAM state and async stream count. This is diagnostic only: "
+        "it does not unload models, clear caches, or change ComfyUI memory policy."
+    )
+
+    @staticmethod
+    def _pair(value):
+        if isinstance(value, (tuple, list)):
+            first = value[0] if value else None
+            second = value[1] if len(value) > 1 else None
+            return first, second
+        return value, None
+
+    @staticmethod
+    def _mib(value):
+        if value is None:
+            return "unavailable"
+        try:
+            return f"{int(value) / (1024 * 1024):,.0f} MiB"
+        except (TypeError, ValueError, OverflowError):
+            return "unavailable"
+
+    def inspect(self):
+        info = device_snapshot()
+        free_total = info.get("free_bytes")
+        total = info.get("total_bytes")
+        allocator_free = None
+        allocator_reserved = None
+        manager = None
+        device = info.get("device", "unknown")
+        api_error = None
+
+        try:
+            import comfy.model_management as mm
+
+            manager = mm
+            get_device = getattr(mm, "get_torch_device", None)
+            device = get_device() if callable(get_device) else device
+            get_free = getattr(mm, "get_free_memory", None)
+            get_total = getattr(mm, "get_total_memory", None)
+            if callable(get_free):
+                free_total, allocator_free = self._pair(
+                    get_free(device, torch_free_too=True)
+                )
+            if callable(get_total):
+                total, allocator_reserved = self._pair(
+                    get_total(device, torch_total_too=True)
+                )
+            if not callable(get_free) or not callable(get_total):
+                api_error = "ComfyUI get_free_memory/get_total_memory APIs are incomplete"
+        except Exception as exc:
+            api_error = f"{type(exc).__name__}: {exc}"
+
+        memory_lines = [
+            "Flash ComfyUI Memory Diagnostics (read-only)",
+            f"Device: {info.get('name', 'unknown')} ({device})",
+            f"Backend/vendor: {info.get('backend', 'unknown')} / {info.get('vendor', 'unknown')}",
+            f"Memory source: {info.get('memory_source', 'unknown')}",
+            f"ComfyUI free memory: {self._mib(free_total)}",
+            f"ComfyUI total memory: {self._mib(total)}",
+            f"PyTorch allocator free-in-cache: {self._mib(allocator_free)}",
+            f"PyTorch allocator reserved: {self._mib(allocator_reserved)}",
+            f"PyTorch: {info.get('torch_version', 'unknown')}; Python: {info.get('python_version', 'unknown')}",
+        ]
+        if api_error:
+            memory_lines.append(f"ComfyUI memory API detail: {api_error}")
+        memory_lines.append(
+            "No model unloading, cache clearing, allocator flushing or global policy changes were performed."
+        )
+
+        if manager is None:
+            policy = "ComfyUI model_management state: not available in this Python process."
+        else:
+            vram_state = getattr(manager, "vram_state", None)
+            vram_state = getattr(vram_state, "name", str(vram_state or "unavailable"))
+            streams = getattr(manager, "NUM_STREAMS", None)
+            smart_memory = getattr(manager, "DISABLE_SMART_MEMORY", None)
+            policy = "\n".join((
+                "ComfyUI model-management policy (read-only)",
+                f"VRAM state: {vram_state}",
+                f"NUM_STREAMS={streams if streams is not None else 'unavailable'}",
+                f"DISABLE_SMART_MEMORY={smart_memory if smart_memory is not None else 'unavailable'}",
+                f"Selected device: {device}",
+                "ComfyUI remains responsible for model placement, asynchronous weight offload and model eviction.",
+                "Flash nodes do not call free_memory(), unload_all_models() or load_models_gpu() from this diagnostic.",
+            ))
+        return "\n".join(memory_lines), policy
+
+
+
+
 NODE_CLASS_MAPPINGS = {
     "FlashGPUOptimizationAdvisor": FlashGPUOptimizationAdvisor,
     "FlashAttentionDiagnostics": FlashAttentionDiagnostics,
     "FlashMemoryReclaimer": FlashMemoryReclaimer,
+    "FlashComfyMemoryDiagnostics": FlashComfyMemoryDiagnostics,
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
     "FlashGPUOptimizationAdvisor": "Flash GPU Optimization Advisor",
     "FlashAttentionDiagnostics": "Flash Attention Diagnostics",
     "FlashMemoryReclaimer": "Flash Memory Reclaimer",
+    "FlashComfyMemoryDiagnostics": "Flash ComfyUI Memory Diagnostics",
 }
 
 

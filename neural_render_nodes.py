@@ -20,8 +20,10 @@ else:  # pragma: no cover - direct local test import
     from neural_render_ops import (
         composite_neural_render,
         merge_image_tiles,
+        merge_image_tiles_streaming,
         prepare_neural_render,
         split_image_tiles,
+        split_image_tiles_streaming,
         temporal_stabilize,
     )
 class FlashNeuralRenderPrep:

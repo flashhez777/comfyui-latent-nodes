@@ -323,7 +323,8 @@ def split_image_tiles_streaming(
         raise ValueError("storage_device must be 'cpu' or 'source'.")
 
     batch, height, width, channels = image.shape
-    source = _to_nchw(image)
+    # Keep a non-contiguous view of the existing source; do not clone the full image on-GPU.
+    source = image.permute(0, 3, 1, 2)
     target_device = image.device if storage_device == "source" else torch.device("cpu")
     y_starts = _tile_starts(height, tile_size, overlap)
     x_starts = _tile_starts(width, tile_size, overlap)
