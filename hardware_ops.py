@@ -511,8 +511,6 @@ def plan_chunk_size(
         raise ValueError("estimated_mb_per_frame must be at least 1 MiB.")
     if preferred_chunk_size < 1 or maximum_chunk_size < 1:
         raise ValueError("preferred_chunk_size and maximum_chunk_size must be positive.")
-    if maximum_chunk_size < preferred_chunk_size:
-        raise ValueError("maximum_chunk_size must be greater than or equal to preferred_chunk_size.")
     if not math.isfinite(overlap_percent) or not 0 <= overlap_percent <= 50:
         raise ValueError("overlap_percent must be between 0 and 50.")
 
