@@ -12,6 +12,7 @@ if __package__:
         run_common_ksampler,
         sampler_options,
         vae_spatial_compression,
+        vae_temporal_compression_decode,
     )
     from .hardware_ops import hardware_info, plan_vram_budget, plan_visual_token_budget
     from .temporal_ops import temporal_reconstruct
@@ -82,6 +83,10 @@ def _comfy_image_inference(
         )
     )
 
+    # Only ComfyUI video VAEs advertise latent_dim == 3. Their temporal tile
+    # arguments are in source-frame units; ordinary image VAEs receive no such args.
+    is_video_vae = getattr(vae, "latent_dim", None) == 3
+    temporal_encode_args = {"tile_t": 64, "overlap_t": 8} if is_video_vae else {}
     encoded, encode_tiled_used = encode_vae(
         vae,
         image,
@@ -89,6 +94,7 @@ def _comfy_image_inference(
         tile_x=tile_size,
         tile_y=tile_size,
         overlap=tile_overlap,
+        **temporal_encode_args,
     )
     if not isinstance(encoded, torch.Tensor):
         raise TypeError("VAE encoder must return a latent tensor.")
@@ -120,6 +126,20 @@ def _comfy_image_inference(
         model, int(seed), int(steps), float(cfg), sampler_name, scheduler,
         positive_part, negative_part, latent, denoise=float(denoise),
     ))
+    temporal_decode_args: dict[str, int | None] = {}
+    if is_video_vae and sampled["samples"].ndim == 5:
+        temporal_compression = vae_temporal_compression_decode(vae)
+        if temporal_compression is not None:
+            # Match ComfyUI's VAEDecodeTiled conversion from pixel-frame
+            # settings (64/8) to the VAE's compressed latent-frame units.
+            temporal_tile = max(2, 64 // temporal_compression)
+            temporal_overlap = max(
+                1, min(temporal_tile // 2, 8 // temporal_compression)
+            )
+            temporal_decode_args = {
+                "tile_t": temporal_tile,
+                "overlap_t": temporal_overlap,
+            }
     decoded, decode_tiled_used = decode_vae(
         vae,
         sampled["samples"],
@@ -127,9 +147,18 @@ def _comfy_image_inference(
         tile_x=max(1, tile_size // max(1, decode_compression)),
         tile_y=max(1, tile_size // max(1, decode_compression)),
         overlap=max(0, tile_overlap // max(1, decode_compression)),
+        **temporal_decode_args,
     )
-    if not isinstance(decoded, torch.Tensor) or decoded.ndim != 4 or decoded.shape[-1] != 3:
-        raise RuntimeError("VAE decoder did not return a ComfyUI RGB IMAGE.")
+    if not isinstance(decoded, torch.Tensor):
+        raise RuntimeError("VAE decoder did not return a tensor.")
+    if decoded.ndim == 5 and decoded.shape[-1] == 3:
+        # ComfyUI's core VAEDecodeTiled flattens [B,T,H,W,C] into IMAGE batch.
+        decoded = decoded.reshape(-1, *decoded.shape[-3:])
+    elif decoded.ndim != 4 or decoded.shape[-1] != 3:
+        raise RuntimeError(
+            "VAE decoder must return a ComfyUI RGB IMAGE [B,H,W,3] or "
+            "video IMAGE batch [B,T,H,W,3]."
+        )
 
     tiled_summary = "enabled" if encode_tiled_used and decode_tiled_used else (
         "partial" if encode_tiled_used or decode_tiled_used else "disabled"
