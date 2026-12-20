@@ -261,3 +261,18 @@ def test_sampler_options_fall_back_to_registered_ksampler_combos(monkeypatch):
 
     install_nodes_module(monkeypatch, NODE_CLASS_MAPPINGS={"KSampler": KSampler})
     assert comfy_compat.sampler_options() == (["euler", "heun"], ["normal", "simple"])
+
+
+
+def test_temporal_vae_compression_reads_positive_decode_ratio():
+    class VideoVAE:
+        def temporal_compression_decode(self):
+            return 4
+
+    class InvalidVideoVAE:
+        def temporal_compression_decode(self):
+            return 0
+
+    assert comfy_compat.vae_temporal_compression_decode(VideoVAE()) == 4
+    assert comfy_compat.vae_temporal_compression_decode(InvalidVideoVAE()) is None
+    assert comfy_compat.vae_temporal_compression_decode(object()) is None
