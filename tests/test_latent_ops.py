@@ -224,3 +224,79 @@ def test_rescale_video_noise_mask_keeps_temporal_dimension_and_batch():
     assert result["noise_mask"].shape == (2, 1, 3, 8, 8)
     assert torch.equal(result["noise_mask"][:, :, 0], torch.zeros(2, 1, 8, 8))
     assert torch.equal(result["noise_mask"][:, :, 1], torch.ones(2, 1, 8, 8))
+
+
+def test_resize_preserves_batch_index_and_validates_its_batch_alignment():
+    source = lat(torch.ones(2, 4, 8, 8), batch_index=[3, 7])
+    result = resize_latent(source, height_scale=2, width_scale=0.5)
+    assert result["batch_index"] == [3, 7]
+    assert result["samples"].shape[0] == len(result["batch_index"])
+
+
+def test_invalid_batch_index_metadata_is_rejected_before_tensor_operations():
+    source = lat(torch.ones(2, 4, 8, 8), batch_index=[0])
+    with pytest.raises(ValueError, match="batch_index"):
+        scale_latent(source, 2.0)
+
+
+def test_blend_keeps_primary_batch_index_when_broadcasting_reference():
+    first = lat(torch.zeros(2, 4, 8, 8), batch_index=[5, 9])
+    second = lat(torch.ones(1, 4, 4, 4), batch_index=[42])
+    result = blend_latents(first, second, 0.5)
+    assert result["batch_index"] == [5, 9]
+
+
+def test_audio_latent_arithmetic_is_supported_without_spatial_interpretation():
+    source = {
+        "samples": torch.ones(1, 32, 2, 128),
+        "type": "audio",
+        "batch_index": [0],
+    }
+    scaled = scale_latent(source, 2.0)
+    normalized = normalize_latent(source, target_rms=1.5)
+    noisy = add_latent_noise(source, strength=0.1, seed=7)
+    assert scaled["samples"].shape == source["samples"].shape
+    assert torch.all(scaled["samples"] == 2)
+    assert torch.allclose(
+        normalized["samples"].float().square().mean().sqrt(),
+        torch.tensor(1.5),
+        atol=1e-5,
+    )
+    assert noisy["type"] == "audio"
+
+
+@pytest.mark.parametrize("operation", [
+    lambda latent: resize_latent(latent, height_scale=1.0, width_scale=2.0),
+    lambda latent: sharpen_latent(latent, amount=0.5),
+    lambda latent: masked_blend_latents(latent, latent, torch.ones(1, 2, 128)),
+    lambda latent: rescale_latent(
+        latent, target_width=512, target_height=512, vae_scale=8
+    ),
+])
+def test_audio_latents_reject_image_space_transforms(operation):
+    source = {"samples": torch.ones(1, 32, 2, 128), "type": "audio"}
+    with pytest.raises(ValueError, match="audio.*spatial|spatial.*audio"):
+        operation(source)
+
+
+def test_typed_non_spatial_latent_blend_requires_exact_non_batch_shape():
+    from latent_ops import blend_latents
+
+    first = {"samples": torch.zeros(2, 64, 128), "type": "hunyuan3dv2"}
+    second = {"samples": torch.ones(1, 64, 128), "type": "hunyuan3dv2"}
+    result = blend_latents(first, second, 0.25)
+    assert result["samples"].shape == first["samples"].shape
+    assert torch.allclose(result["samples"], torch.full_like(result["samples"], 0.25))
+
+    incompatible = {"samples": torch.ones(1, 64, 96), "type": "hunyuan3dv2"}
+    with pytest.raises(ValueError, match="shape"):
+        blend_latents(first, incompatible, 0.25)
+
+
+def test_nested_latent_fails_with_supported_operation_guidance():
+    nested = torch.nested.nested_tensor([
+        torch.zeros(1, 4, 8, 8),
+        torch.zeros(1, 4, 4, 8),
+    ])
+    with pytest.raises(TypeError, match="nested.*model-native|model-native.*nested"):
+        scale_latent({"samples": nested}, 2.0)
