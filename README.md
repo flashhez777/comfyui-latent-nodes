@@ -32,6 +32,8 @@ The experimental auto node selects its VapourSynth bridge only after its strict 
 | **Flash Latent Sharpen** | Apply latent-space unsharp masking. |
 | **Flash Latent Statistics** | Return min, max, mean, population standard deviation and RMS. |
 
+**Latent layout and metadata:** image latents use `[B,C,H,W]`, video latents use `[B,C,T,H,W]`, while ComfyUI's typed audio and Hunyuan 3D latents have model-specific axes. Amplitude scaling, seeded noise, RMS normalization and statistics operate on dense floating-point latent tensors without assuming spatial axes. Generic spatial resize, target-resolution rescale, sharpening and masked blend are limited to image/video layouts and reject typed non-spatial latents. Typed non-spatial blend requires matching type and exact feature shape (batch-one broadcasting is supported). The optional `batch_index` list is validated against the batch dimension and preserved. Nested/multi-component latents are deliberately left to their model-native ComfyUI nodes; generic transforms return a clear error instead of flattening or corrupting their components.
+
 ### Neural rendering and scene guidance
 
 | Node | Purpose |
@@ -148,7 +150,7 @@ For GPUs that cannot use DLSS 5, use **Flash ComfyUI Model Neural Render** or **
 4. Choose seed, steps, CFG, sampler, scheduler and denoise strength.
 5. Set `vae_tiling` to Auto, Enabled or Disabled.
 
-The node prefers the installed ComfyUI `common_ksampler`, falls back to the registered core `KSampler.sample` node when needed, and uses the connected VAE APIs. ComfyUI remains responsible for model placement, supported precision, memory offload and the actual accelerator. The optional ControlNet path passes its control image into ComfyUI's ControlNet application API; merely connecting a depth IMAGE without a compatible ControlNet does not make the diffusion model depth-aware by itself.
+The node prefers the installed ComfyUI `common_ksampler`, falls back to the registered core `KSampler.sample` node when needed, and uses the connected VAE APIs. When a connected VAE advertises ComfyUI's 3D video latent capability (`latent_dim == 3`) and tiled VAE execution is active, tiled encode passes the core temporal tile contract; tiled decode reads the VAE's temporal compression ratio and converts the default frame tile/overlap into latent-time units. A 5D video decode result `[B,T,H,W,C]` is flattened to the standard ComfyUI IMAGE batch `[B*T,H,W,C]`. Image VAEs do not receive video-only arguments. ComfyUI remains responsible for model placement, supported precision, memory offload and the actual accelerator. The optional ControlNet path passes its control image into ComfyUI's ControlNet application API; merely connecting a depth IMAGE without a compatible ControlNet does not make the diffusion model depth-aware by itself.
 
 The automatic backend does not create a model for you. It requires a real connected ComfyUI model and conditioning when the NVIDIA bridge is not selected. This is general ComfyUI model inference, not NVIDIA DLSS.
 

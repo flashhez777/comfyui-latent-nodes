@@ -197,3 +197,59 @@ def test_auto_vram_manager_declares_token_limiter_widgets():
     assert required["vae_scale"][1]["default"] == 8
     assert required["latent_patch_size"][1]["default"] == 1
     assert "Preserve frames" in required["token_policy"][0]
+
+
+
+def test_video_vae_inference_uses_comfy_temporal_tiling_and_flattens_frames(monkeypatch):
+    calls = []
+    monkeypatch.setitem(sys.modules, "nodes", fake_nodes_module(calls))
+    monkeypatch.setattr(advanced_nodes, "plan_vram_budget", memory_plan)
+
+    class VideoVAE(FakeVAE):
+        latent_dim = 3
+
+        def __init__(self):
+            super().__init__()
+            self.encode_temporal_args = []
+            self.decode_temporal_args = []
+
+        def spacial_compression_decode(self):
+            return 8
+
+        def temporal_compression_decode(self):
+            return 4
+
+        def encode_tiled(self, image, **kwargs):
+            self.encode_temporal_args.append(kwargs)
+            return torch.zeros(1, 4, 3, 4, 6)
+
+        def encode(self, image):
+            raise AssertionError("tiled video encode should be used")
+
+        def decode_tiled(self, latent, **kwargs):
+            self.decode_temporal_args.append(kwargs)
+            return torch.zeros(1, 3, 32, 48, 3)
+
+        def decode(self, latent):
+            raise AssertionError("tiled video decode should be used")
+
+    image = torch.zeros(3, 32, 48, 3)
+    vae = VideoVAE()
+    result, report = advanced_nodes._comfy_image_inference(
+        image, FakeModel(), vae, ["positive"], ["negative"],
+        seed=17, steps=4, cfg=3.0, sampler_name="euler", scheduler="normal",
+        denoise=0.3, vae_tiling="Enabled",
+    )
+
+    assert result.shape == (3, 32, 48, 3)
+    assert calls == [(17, (1, 4, 3, 4, 6))]
+    assert vae.encode_temporal_args == [{
+        "tile_x": 256, "tile_y": 256, "overlap": 64,
+        "tile_t": 64, "overlap_t": 8,
+    }]
+    assert vae.decode_temporal_args == [{
+        "tile_x": 32, "tile_y": 32, "overlap": 8,
+        "tile_t": 16, "overlap_t": 2,
+    }]
+    assert "tiled encode=on" in report
+    assert "tiled decode=on" in report

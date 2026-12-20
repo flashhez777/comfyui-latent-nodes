@@ -467,6 +467,22 @@ def vae_spatial_compression(vae: Any, *, direction: str = "decode", default: int
                 continue
     return fallback
 
+def vae_temporal_compression_decode(vae: Any) -> int | None:
+    """Return a positive integer video-frame decode ratio, when the VAE exposes one.
+
+    ComfyUI's temporal decoder ratio is model-owned and may be absent for image
+    VAEs. Invalid or unavailable values deliberately disable temporal tiling.
+    """
+    method = getattr(vae, "temporal_compression_decode", None)
+    if not callable(method):
+        return None
+    try:
+        value = method()
+        ratio = int(round(float(value)))
+    except (TypeError, ValueError, OverflowError, RuntimeError, AttributeError):
+        return None
+    return ratio if ratio > 0 else None
+
 
 def runtime_versions() -> dict[str, str]:
     """Return Python and Torch version strings without importing ComfyUI."""
