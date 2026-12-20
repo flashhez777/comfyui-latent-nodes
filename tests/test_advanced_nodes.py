@@ -113,6 +113,7 @@ def test_comfy_image_model_inference_uses_correct_tiled_vae_units(monkeypatch):
 def test_auto_backend_falls_back_to_real_comfy_model(monkeypatch):
     image = torch.rand(1, 16, 20, 3)
     calls = []
+    monkeypatch.setattr(advanced_nodes, "fresh_execution_seed", lambda: 777)
     monkeypatch.setattr(
         advanced_nodes, "inspect_dlss_nr",
         lambda *args, **kwargs: {"ready": False, "report": "RTX 50 / runtime not available"},
@@ -129,13 +130,14 @@ def test_auto_backend_falls_back_to_real_comfy_model(monkeypatch):
     )
     node = advanced_nodes.FlashNeuralRenderAuto()
     out, report = node.render(
-        image, "Auto (DLSS NR if supported)", 1, 10, 4.0, "euler", "normal", 0.3,
+        image, "Auto (DLSS NR if supported)", 10, 4.0, "euler", "normal", 0.3,
         "Disabled", 0, 0.7, 0.8, 1.0, -1.0, False, depth=None, motion_vectors=None,
         model=FakeModel(), vae=FakeVAE(),
         positive=["positive"], negative=["negative"],
     )
     assert torch.equal(out, image)
     assert calls and "ComfyUI diffusion-model fallback" in report
+    assert calls[0]["seed"] == 777
     assert "RTX 50 / runtime not available" in report
 
 
@@ -161,10 +163,11 @@ def test_video_sampler_preserves_full_sequence_for_generic_model_window_modes(mo
     calls = []
     monkeypatch.setitem(sys.modules, "nodes", fake_nodes_module(calls))
     samples = torch.zeros(1, 4, 12, 4, 4)
+    monkeypatch.setattr(advanced_nodes, "fresh_execution_seed", lambda: 100)
     node = advanced_nodes.FlashVideoDiffusionSampler()
     result, report = node.sample(
         FakeModel(), ["positive"], ["negative"], {"samples": samples},
-        100, 4, 3.0, "euler", "normal", 0.5, "Manual window", 6, 2,
+        4, 3.0, "euler", "normal", 0.5, "Manual window", 6, 2,
     )
     assert result["samples"].shape == samples.shape
     assert torch.allclose(result["samples"], torch.full_like(samples, 0.1))
@@ -253,3 +256,27 @@ def test_video_vae_inference_uses_comfy_temporal_tiling_and_flattens_frames(monk
     }]
     assert "tiled encode=on" in report
     assert "tiled decode=on" in report
+
+
+
+def test_comfy_model_render_autogenerates_sampler_seed_without_seed_argument(monkeypatch):
+    image = torch.zeros(1, 8, 8, 3)
+    calls = []
+    monkeypatch.setattr(advanced_nodes, "fresh_execution_seed", lambda: 123456789)
+
+    def fake_inference(*args, **kwargs):
+        calls.append(kwargs)
+        return image.clone(), "native inference"
+
+    monkeypatch.setattr(advanced_nodes, "_comfy_image_inference", fake_inference)
+    monkeypatch.setattr(
+        advanced_nodes, "hardware_info",
+        lambda: {"name": "test device", "device": "cpu", "vendor": "CPU"},
+    )
+    result, report = advanced_nodes.FlashComfyModelRender().render(
+        image, FakeModel(), FakeVAE(), ["positive"], ["negative"],
+        4, 3.0, "euler", "normal", 0.35, "Disabled",
+    )
+    assert torch.equal(result, image)
+    assert calls[0]["seed"] == 123456789
+    assert "automatically generated" in report.lower()
