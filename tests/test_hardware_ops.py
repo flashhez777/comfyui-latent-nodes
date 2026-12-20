@@ -256,12 +256,12 @@ def test_vram_plan_applies_50_percent_ram_and_vram_caps(monkeypatch):
     monkeypatch.setattr(hardware_ops, "hardware_info", lambda: info)
     result = hardware_ops.plan_vram_budget(
         width=1920, height=1080, frames=1, reserve_mb=0, safety_margin=0.0,
-        apply_memory_caps=True, ram_limit_percent=50, vram_limit_percent=77,
+        apply_memory_caps=True, ram_limit_percent=50, vram_limit_percent=50,
     )
     assert result["ram_cap_bytes"] == 16 * 1024**3
     assert result["ram_headroom_bytes"] == 8 * 1024**3
     assert result["vram_cap_bytes"] == int(12 * 1024**3 * 0.50)
-    assert result["vram_headroom_bytes"] == int(12 * 1024**3 * 0.77) - 4 * 1024**3
+    assert result["vram_headroom_bytes"] == int(12 * 1024**3 * 0.50) - 4 * 1024**3
     assert result["usable_bytes"] == result["vram_headroom_bytes"]
     assert "RAM cap=50%" in result["report"]
     assert "VRAM cap=50%" in result["report"]
@@ -279,7 +279,7 @@ def test_vram_plan_uses_ram_ceiling_when_host_ram_is_the_active_device(monkeypat
     monkeypatch.setattr(hardware_ops, "hardware_info", lambda: info)
     result = hardware_ops.plan_vram_budget(
         width=1920, height=1080, frames=24, reserve_mb=0, safety_margin=0.0,
-        apply_memory_caps=True, ram_limit_percent=50, vram_limit_percent=77,
+        apply_memory_caps=True, ram_limit_percent=50, vram_limit_percent=50,
     )
     assert result["usable_bytes"] == 0
     assert result["ram_headroom_bytes"] == 0
@@ -299,7 +299,7 @@ def test_vram_plan_can_disable_percentage_caps_without_changing_legacy_budget(mo
     monkeypatch.setattr(hardware_ops, "hardware_info", lambda: info)
     result = hardware_ops.plan_vram_budget(
         width=1920, height=1080, frames=1, reserve_mb=0, safety_margin=0.0,
-        apply_memory_caps=False, ram_limit_percent=50, vram_limit_percent=77,
+        apply_memory_caps=False, ram_limit_percent=50, vram_limit_percent=50,
     )
     assert result["usable_bytes"] == 8 * 1024**3
     assert result["ram_cap_bytes"] is None
@@ -354,7 +354,7 @@ def test_chunk_size_planner_uses_memory_caps_and_emits_overlap_and_count(monkeyp
         width=1920, height=1080, frames=24, workload="balanced",
         reserve_mb=0, safety_margin=0.0, apply_memory_caps=True,
         ram_limit_percent=50, vram_limit_percent=50,
-        estimated_mb_per_frame=512, minimum_chunk_size=1,
+        estimated_mb_per_frame=512, preferred_chunk_size=16,
         maximum_chunk_size=16, overlap_percent=10,
     )
     assert result["usable_bytes"] == 2 * 1024**3
@@ -380,7 +380,7 @@ def test_chunk_size_planner_clamps_to_requested_frames_and_maximum(monkeypatch):
     result = hardware_ops.plan_chunk_size(
         width=1280, height=720, frames=5, workload="balanced",
         reserve_mb=0, safety_margin=0.0,
-        estimated_mb_per_frame=64, minimum_chunk_size=1,
+        estimated_mb_per_frame=64, preferred_chunk_size=16,
         maximum_chunk_size=3, overlap_percent=25,
     )
     assert result["chunk_size"] == 3
@@ -391,9 +391,9 @@ def test_chunk_size_planner_clamps_to_requested_frames_and_maximum(monkeypatch):
 
 @pytest.mark.parametrize("kwargs", [
     {"estimated_mb_per_frame": 0},
-    {"minimum_chunk_size": 0},
+    {"preferred_chunk_size": 0},
     {"maximum_chunk_size": 0},
-    {"minimum_chunk_size": 8, "maximum_chunk_size": 4},
+    {"preferred_chunk_size": 8, "maximum_chunk_size": 4},
     {"overlap_percent": -1},
     {"overlap_percent": 51},
 ])
