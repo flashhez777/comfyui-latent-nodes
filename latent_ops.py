@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from numbers import Integral
 from typing import Any
 
 import torch
@@ -14,21 +15,53 @@ _SPATIAL_MODES_2D = {"nearest", "nearest-exact", "bilinear", "bicubic", "area"}
 _SPATIAL_MODES_3D = {"nearest", "trilinear", "area"}
 
 
-def _samples(latent: Mapping[str, Any], *, name: str = "latent") -> torch.Tensor:
+def _samples(
+    latent: Mapping[str, Any],
+    *,
+    name: str = "latent",
+    require_spatial: bool = False,
+) -> torch.Tensor:
     if not isinstance(latent, Mapping):
         raise TypeError(f"{name} must be a LATENT dictionary.")
     value = latent.get("samples")
     if not isinstance(value, torch.Tensor):
         raise TypeError(f"{name} must contain a torch.Tensor under 'samples'.")
-    if value.ndim not in (4, 5):
+    if getattr(value, "is_nested", False):
+        raise TypeError(
+            f"{name} contains a nested latent tensor. Nested or multi-component latents "
+            "must be handled by their model-native ComfyUI nodes; generic tensor operations "
+            "cannot safely flatten or transform their components."
+        )
+    latent_type = latent.get("type")
+    if require_spatial and latent_type not in (None, "image", "video"):
         raise ValueError(
-            f"{name} samples must have 4 dimensions [B,C,H,W] or 5 dimensions "
-            f"[B,C,T,H,W]; received shape {tuple(value.shape)}."
+            f"The {latent_type!r} latent uses model-specific non-spatial axes; "
+            "spatial transforms are supported only for image/video latents."
+        )
+    if require_spatial and value.ndim not in (4, 5):
+        raise ValueError(
+            f"{name} spatial samples must have shape [B,C,H,W] or [B,C,T,H,W]; "
+            f"received rank {value.ndim}."
+        )
+    if value.ndim < 2:
+        raise ValueError(
+            f"{name} samples must include batch and feature dimensions; received rank {value.ndim}."
         )
     if any(size < 1 for size in value.shape):
         raise ValueError(f"{name} samples cannot contain empty dimensions.")
     if not value.is_floating_point():
         raise TypeError(f"{name} samples must use a floating-point dtype.")
+    if "batch_index" in latent:
+        batch_index = latent["batch_index"]
+        if (
+            not isinstance(batch_index, (list, tuple))
+            or len(batch_index) != int(value.shape[0])
+            or any(not isinstance(index, Integral) or isinstance(index, bool) for index in batch_index)
+        ):
+            raise ValueError(
+                f"{name} batch_index must be a list of integers with exactly "
+                f"{int(value.shape[0])} entries to match the samples batch."
+            )
     return value
 
 
@@ -165,7 +198,7 @@ def resize_latent(
     mode: str = "bilinear",
 ) -> dict[str, Any]:
     """Resize 2D image or 3D video latents and any attached noise mask."""
-    samples = _samples(latent)
+    samples = _samples(latent, require_spatial=True)
     scales = (float(height_scale), float(width_scale))
     if samples.ndim == 5:
         scales = (float(temporal_scale), *scales)
@@ -215,7 +248,33 @@ def blend_latents(
     weight = float(second_weight)
     if not math.isfinite(weight) or not 0.0 <= weight <= 1.0:
         raise ValueError("second_weight must be between 0 and 1.")
-    second = _align_second(first, second, mode=mode).to(dtype=first.dtype)
+    first_type = latent_a.get("type")
+    second_type = latent_b.get("type")
+    non_spatial = (
+        first_type not in (None, "image", "video")
+        or second_type not in (None, "image", "video")
+    )
+    if non_spatial:
+        if first_type != second_type:
+            raise ValueError(
+                "Non-spatial latent types must match exactly before blending; "
+                f"received {first_type!r} and {second_type!r}."
+            )
+        if tuple(first.shape[1:]) != tuple(second.shape[1:]):
+            raise ValueError(
+                "Non-spatial latent feature shapes must match exactly; "
+                f"received {tuple(first.shape[1:])} and {tuple(second.shape[1:])}."
+            )
+        second = _fit_batch(second, first.shape[0], name="second latent").to(
+            device=first.device, dtype=first.dtype
+        )
+    else:
+        if first.ndim not in (4, 5) or second.ndim not in (4, 5):
+            raise ValueError(
+                "Spatial latent blending requires 4D image or 5D video tensors; "
+                "mark model-specific non-spatial latents with their ComfyUI 'type'."
+            )
+        second = _align_second(first, second, mode=mode).to(dtype=first.dtype)
     return _copy_with_samples(latent_a, torch.lerp(first, second, weight))
 
 
@@ -278,8 +337,8 @@ def masked_blend_latents(
     mode: str = "bilinear",
 ) -> dict[str, Any]:
     """Blend B over A where mask is white, with a global blend-strength control."""
-    first = _samples(latent_a, name="latent_a")
-    second = _samples(latent_b, name="latent_b")
+    first = _samples(latent_a, name="latent_a", require_spatial=True)
+    second = _samples(latent_b, name="latent_b", require_spatial=True)
     strength = float(strength)
     if not math.isfinite(strength) or not 0.0 <= strength <= 1.0:
         raise ValueError("strength must be between 0 and 1.")
@@ -365,7 +424,7 @@ def sharpen_latent(
     kernel_size: int = 3,
 ) -> dict[str, Any]:
     """Apply an unsharp-mask style high-pass enhancement to a latent tensor."""
-    samples = _samples(latent)
+    samples = _samples(latent, require_spatial=True)
     amount = float(amount)
     kernel_size = int(kernel_size)
     if not math.isfinite(amount) or amount < 0:
@@ -592,7 +651,7 @@ def rescale_latent(
     latent dimensions using the connected VAE's downscale_ratio when available,
     otherwise the explicit vae_scale. The 5D video temporal axis is preserved.
     """
-    samples = _samples(latent)
+    samples = _samples(latent, require_spatial=True)
     target_width, target_height = int(target_width), int(target_height)
     if target_width < 1 or target_height < 1:
         raise ValueError("target_width and target_height must be positive.")
