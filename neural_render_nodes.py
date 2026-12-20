@@ -12,14 +12,18 @@ if __package__:
         merge_image_tiles,
         prepare_neural_render,
         split_image_tiles,
+        split_image_tiles_streaming,
+        merge_image_tiles_streaming,
         temporal_stabilize,
     )
 else:  # pragma: no cover - direct local test import
     from neural_render_ops import (
         composite_neural_render,
         merge_image_tiles,
+        merge_image_tiles_streaming,
         prepare_neural_render,
         split_image_tiles,
+        split_image_tiles_streaming,
         temporal_stabilize,
     )
 class FlashNeuralRenderPrep:
@@ -185,12 +189,84 @@ class FlashRenderTileMerge:
         return (merge_image_tiles(tiles, layout),)
 
 
+class FlashRenderTileShatter:
+    """Emit a list of independent image tiles for sequential downstream execution."""
+
+    OUTPUT_IS_LIST = (True, False)
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "image": ("IMAGE",),
+                "tile_size": ("INT", {"default": 512, "min": 64, "max": 4096, "step": 64}),
+                "overlap": ("INT", {"default": 64, "min": 0, "max": 1024, "step": 8}),
+                "storage_device": (["CPU (low VRAM)", "Keep source device"],),
+            }
+        }
+
+    RETURN_TYPES = ("IMAGE", "FLASH_TILE_LAYOUT")
+    RETURN_NAMES = ("tile_list", "layout")
+    FUNCTION = "shatter"
+    CATEGORY = "Flash/Neural Rendering/Optimization"
+    DESCRIPTION = (
+        "Split an image into overlapping tiles and emit each as a separate list item. "
+        "ComfyUI executes downstream single-image nodes once per tile. CPU storage is "
+        "the low-VRAM default; the entire tile batch is never concatenated on the GPU."
+    )
+
+    def shatter(self, image, tile_size, overlap, storage_device="CPU (low VRAM)"):
+        target = "cpu" if storage_device == "CPU (low VRAM)" else "source"
+        return split_image_tiles_streaming(
+            image, tile_size=tile_size, overlap=overlap, storage_device=target
+        )
+
+
+class FlashRenderTileReassemble:
+    """Consume list-executed tile results and blend them into one image."""
+
+    INPUT_IS_LIST = True
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "tiles": ("IMAGE",),
+                "layout": ("FLASH_TILE_LAYOUT",),
+                "output_device": (["CPU (low VRAM)", "Restore source device"],),
+            }
+        }
+
+    RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("merged_image",)
+    FUNCTION = "reassemble"
+    CATEGORY = "Flash/Neural Rendering/Optimization"
+    DESCRIPTION = (
+        "Reassemble list-executed tiles with overlap feathering. Blending accumulates "
+        "on CPU one tile at a time; output remains CPU-resident by default."
+    )
+
+    def reassemble(self, tiles, layout, output_device="CPU (low VRAM)"):
+        if isinstance(layout, (list, tuple)):
+            if len(layout) != 1:
+                raise ValueError("The tile layout input must contain exactly one layout.")
+            layout = layout[0]
+        if isinstance(output_device, (list, tuple)):
+            if len(output_device) != 1:
+                raise ValueError("The output_device input must contain exactly one value.")
+            output_device = output_device[0]
+        target = "cpu" if output_device == "CPU (low VRAM)" else "source"
+        return (merge_image_tiles_streaming(tiles, layout, output_device=target),)
+
+
 NODE_CLASS_MAPPINGS = {
     "FlashNeuralRenderPrep": FlashNeuralRenderPrep,
     "FlashNeuralRenderComposite": FlashNeuralRenderComposite,
     "FlashTemporalStabilize": FlashTemporalStabilize,
     "FlashRenderTileSplit": FlashRenderTileSplit,
     "FlashRenderTileMerge": FlashRenderTileMerge,
+    "FlashRenderTileShatter": FlashRenderTileShatter,
+    "FlashRenderTileReassemble": FlashRenderTileReassemble,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -199,4 +275,6 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "FlashTemporalStabilize": "Flash Temporal Stabilize",
     "FlashRenderTileSplit": "Flash Render Tile Split",
     "FlashRenderTileMerge": "Flash Render Tile Merge",
+    "FlashRenderTileShatter": "Flash Render Tile Shatter (Streaming)",
+    "FlashRenderTileReassemble": "Flash Render Tile Reassemble (Streaming)",
 }

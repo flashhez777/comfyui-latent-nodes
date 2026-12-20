@@ -2,7 +2,7 @@ from nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 
 
 def test_all_nodes_are_registered_with_display_names():
-    assert len(NODE_CLASS_MAPPINGS) == 33
+    assert len(NODE_CLASS_MAPPINGS) == 38
     assert set(NODE_CLASS_MAPPINGS) == set(NODE_DISPLAY_NAME_MAPPINGS)
 
 
@@ -27,6 +27,7 @@ def test_first_neural_render_nodes_remain_registered():
     expected = {
         "FlashNeuralRenderPrep", "FlashNeuralRenderComposite",
         "FlashTemporalStabilize", "FlashRenderTileSplit", "FlashRenderTileMerge",
+        "FlashRenderTileShatter", "FlashRenderTileReassemble",
     }
     assert expected <= set(NODE_CLASS_MAPPINGS)
 
@@ -103,3 +104,18 @@ def test_flash_h3_token_coordinator_is_registered():
             "target_width", "target_height", "target_frames",
             "max_video_attention_tokens", "activation_chunk_rows"} <= set(required)
     assert node.RETURN_TYPES == ("MODEL", "STRING")
+
+
+def test_h3_sage_and_aimdo_nodes_are_registered():
+    expected = {"FlashH3SageAttentionPatch", "FlashH3AIMDOResidencyLimiter"}
+    assert expected <= set(NODE_CLASS_MAPPINGS)
+    for key in expected:
+        node = NODE_CLASS_MAPPINGS[key]
+        assert key in NODE_DISPLAY_NAME_MAPPINGS
+        assert node.RETURN_TYPES == ("MODEL", "STRING")
+
+
+def test_comfy_memory_diagnostics_is_registered():
+    node = NODE_CLASS_MAPPINGS["FlashComfyMemoryDiagnostics"]
+    assert node.RETURN_TYPES == ("STRING", "STRING")
+    assert callable(getattr(node, node.FUNCTION))

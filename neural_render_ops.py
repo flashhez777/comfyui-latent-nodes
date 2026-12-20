@@ -299,6 +299,155 @@ def split_image_tiles(image: torch.Tensor, *, tile_size: int = 512, overlap: int
     return _to_nhwc(tile_batch), layout
 
 
+
+def split_image_tiles_streaming(
+    image: torch.Tensor,
+    *,
+    tile_size: int = 512,
+    overlap: int = 64,
+    storage_device: str = "cpu",
+) -> tuple[list[torch.Tensor], dict[str, Any]]:
+    """Emit one independent IMAGE tensor per tile without concatenating a tile batch.
+
+    CPU storage is the low-VRAM default. If the source is on an accelerator,
+    each crop is copied to CPU before the next tile is prepared, so the node
+    never materializes the complete tile collection in accelerator memory.
+    """
+    image = _image(image, name="image", channels=(3,))
+    tile_size, overlap = int(tile_size), int(overlap)
+    if tile_size < 64 or tile_size > 4096:
+        raise ValueError("tile_size must be between 64 and 4096.")
+    if overlap < 0 or overlap >= tile_size // 2:
+        raise ValueError("overlap must be non-negative and smaller than half the tile size.")
+    if storage_device not in {"cpu", "source"}:
+        raise ValueError("storage_device must be 'cpu' or 'source'.")
+
+    batch, height, width, channels = image.shape
+    # Keep a non-contiguous view of the existing source; do not clone the full image on-GPU.
+    source = image.permute(0, 3, 1, 2)
+    target_device = image.device if storage_device == "source" else torch.device("cpu")
+    y_starts = _tile_starts(height, tile_size, overlap)
+    x_starts = _tile_starts(width, tile_size, overlap)
+    tiles: list[torch.Tensor] = []
+    positions: list[tuple[int, int, int, int, int]] = []
+    for batch_index in range(batch):
+        for y in y_starts:
+            for x in x_starts:
+                h = min(tile_size, height - y)
+                w = min(tile_size, width - x)
+                patch = source[batch_index:batch_index + 1, :, y:y + h, x:x + w]
+                pad_h, pad_w = tile_size - h, tile_size - w
+                if pad_h or pad_w:
+                    patch = F.pad(patch, (0, pad_w, 0, pad_h), mode="replicate")
+                # Copy/transfer a single tile before moving to the next crop.
+                patch = patch.contiguous().to(device=target_device)
+                tiles.append(_to_nhwc(patch))
+                positions.append((batch_index, y, x, h, w))
+
+    layout = {
+        "version": 1,
+        "batch": batch,
+        "height": height,
+        "width": width,
+        "channels": channels,
+        "tile_size": tile_size,
+        "overlap": overlap,
+        "positions": positions,
+        "streamed": True,
+        "source_device": str(image.device),
+        "storage_device": str(target_device),
+    }
+    return tiles, layout
+
+
+def merge_image_tiles_streaming(
+    tiles: Any,
+    layout: Mapping[str, Any],
+    *,
+    output_device: str = "cpu",
+) -> torch.Tensor:
+    """Feather a list of tile outputs using a CPU accumulator.
+
+    Tile tensors are consumed one at a time; the complete processed tile batch
+    is never stacked on the accelerator. The output is CPU-resident by default.
+    """
+    if output_device not in {"cpu", "source"}:
+        raise ValueError("output_device must be 'cpu' or 'source'.")
+    if isinstance(tiles, torch.Tensor):
+        if tiles.ndim != 4:
+            raise ValueError("tiles tensor must have shape [N,H,W,C].")
+        tile_values = [tiles[index:index + 1] for index in range(tiles.shape[0])]
+    else:
+        try:
+            tile_values = list(tiles)
+        except TypeError as exc:
+            raise TypeError("tiles must be a sequence of IMAGE tensors.") from exc
+    if not tile_values:
+        raise ValueError("tiles cannot be empty.")
+    if not isinstance(layout, Mapping) or layout.get("version") != 1:
+        raise TypeError("layout must come from Flash Render Tile Shatter.")
+    positions = layout.get("positions")
+    if not isinstance(positions, list) or len(positions) != len(tile_values):
+        raise ValueError("tile count does not match the supplied tile layout.")
+
+    first = _image(tile_values[0], name="tiles[0]", channels=(3,))
+    if first.shape[0] != 1:
+        raise ValueError("each streamed tile must contain exactly one image.")
+    tile_size = int(layout["tile_size"])
+    if first.shape[1] != first.shape[2]:
+        raise ValueError("processed tiles must be square and have consistent dimensions.")
+    scale_y, scale_x = first.shape[1] / tile_size, first.shape[2] / tile_size
+    if not math.isclose(scale_y, scale_x, rel_tol=1e-4, abs_tol=1e-4):
+        raise ValueError("processed tiles must use the same horizontal and vertical scale.")
+
+    out_h = max(1, int(round(int(layout["height"]) * scale_y)))
+    out_w = max(1, int(round(int(layout["width"]) * scale_x)))
+    batch = int(layout["batch"])
+    acc = torch.zeros((batch, 3, out_h, out_w), device="cpu", dtype=torch.float32)
+    weights = torch.zeros((batch, 1, out_h, out_w), device="cpu", dtype=torch.float32)
+    overlap_px = max(1, int(round(int(layout["overlap"]) * scale_y))) if layout["overlap"] else 0
+
+    for tile_index, (tile_value, position) in enumerate(zip(tile_values, positions)):
+        tile = _image(tile_value, name=f"tiles[{tile_index}]", channels=(3,))
+        if tile.shape[0] != 1 or tile.shape[1] != first.shape[1] or tile.shape[2] != first.shape[2]:
+            raise ValueError("all streamed tiles must be one-image batches with identical dimensions.")
+        tile_nchw = _to_nchw(tile).to(device="cpu", dtype=torch.float32)
+        batch_index, y, x, valid_h, valid_w = map(int, position)
+        y0, x0 = int(round(y * scale_y)), int(round(x * scale_x))
+        h = min(out_h - y0, int(round(valid_h * scale_y)))
+        w = min(out_w - x0, int(round(valid_w * scale_x)))
+        if h <= 0 or w <= 0:
+            continue
+        patch = tile_nchw[0, :, :h, :w]
+        wy = torch.ones(h, device="cpu", dtype=torch.float32)
+        wx = torch.ones(w, device="cpu", dtype=torch.float32)
+        if overlap_px:
+            if y > 0:
+                n = min(overlap_px, h)
+                wy[:n] = torch.linspace(1.0 / n, 1.0, n, device="cpu")
+            if y + valid_h < int(layout["height"]):
+                n = min(overlap_px, h)
+                wy[-n:] = torch.minimum(wy[-n:], torch.linspace(1.0, 1.0 / n, n, device="cpu"))
+            if x > 0:
+                n = min(overlap_px, w)
+                wx[:n] = torch.linspace(1.0 / n, 1.0, n, device="cpu")
+            if x + valid_w < int(layout["width"]):
+                n = min(overlap_px, w)
+                wx[-n:] = torch.minimum(wx[-n:], torch.linspace(1.0, 1.0 / n, n, device="cpu"))
+        weight = (wy[:, None] * wx[None, :]).unsqueeze(0)
+        acc[batch_index, :, y0:y0 + h, x0:x0 + w] += patch * weight
+        weights[batch_index, :, y0:y0 + h, x0:x0 + w] += weight
+        del tile_nchw, patch
+
+    if bool(torch.any(weights == 0)):
+        raise RuntimeError("tile layout left uncovered output pixels; increase overlap or use a larger tile.")
+    merged = _to_nhwc((acc / weights.clamp_min(1e-8)).to(dtype=first.dtype)).clamp(0, 1)
+    target_device = torch.device("cpu")
+    if output_device == "source":
+        target_device = torch.device(str(layout.get("source_device", "cpu")))
+    return merged.to(device=target_device)
+
+
 def merge_image_tiles(tiles: torch.Tensor, layout: Mapping[str, Any]) -> torch.Tensor:
     """Feather and merge processed tiles; supports uniform integer or fractional upscales."""
     tiles = _image(tiles, name="tiles", channels=(3,))

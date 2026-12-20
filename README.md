@@ -54,10 +54,13 @@ The experimental auto node selects its VapourSynth bridge only after its strict 
 | **RH DLSS5 Enhance / Flash DLSS5 Neural Rendering** | NGX Feature 18 image/video enhancement, optional 1.5x–3x upscale and automatic 1K/2K/4K/8K target buckets. IMAGE batches expose IMAGE and VIDEO results; in-memory VIDEO inputs expose both, while file-backed streaming preserves bounded RAM. Windows D3D12 and Linux/Wine backends. |
 | **RH DLSS5 Frame Interpolation / Flash DLSS5 Frame Interpolation** | NVIDIA DLSS frame generation (2x/3x/4x) with streamed video output and optional source-audio passthrough. |
 | **Flash GPU Optimization Advisor** | Report CUDA/ROCm/MPS/CPU runtime, precision hints, SDPA/optional package availability and conservative batch/window settings. |
+| **Flash ComfyUI Memory Diagnostics** | Read ComfyUI model_management free/total memory, allocator accounting, VRAM state and async stream count without unloading models or clearing caches. |
 | **Flash Attention Diagnostics** | Inspect PyTorch SDPA and installed SageAttention, Triton, FlashAttention and xFormers packages without claiming they are active. |
 | **Flash Attention Optimizer Patch** | Clone a ComfyUI MODEL and attach a per-model Boolean-controlled SageAttention/Triton attention override with a configurable head-width range and PyTorch fallback. |
 | **Flash Token Merging (ToMeSD)** | Clone a ComfyUI MODEL and merge redundant 2D self-attention query tokens with deterministic bipartite matching; expose merge ratio, minimum sequence length and independent seed. |
-| **Flash H3 Token & VRAM Coordinator** | H3-specific resolution-aware video-attention budgeting, streamed QKV/MLP activation memory and lower-retention attention-value handling; preserves dense text/audio/reference context. |
+| **Flash H3 Token & VRAM Coordinator** | H3-native 17k+5 / 5k+2 video token estimation, resolution-aware target-video KV budgeting, live-VRAM QKV chunk recommendations and streamed MLP/V-memory controls; text/audio/reference rows remain in the packed sequence. |
+| **Flash H3 SageAttention Patch (Native ComfyUI)** | Select ComfyUI’s registered Sage backend through ModelPatcher.set_model_optimized_attention, preserving the backend identity H3-Optimizations uses for architecture-specific streamed QKV. INT8 ConvRot quality must be checked at a fixed seed. |
+| **Flash H3 AIMDO Residency Limiter** | Wrap the upstream H3-Optimizations VBAR residency callback (0/1/2/4 block-equivalents or stock); controls persistent weight residency, not total VRAM. |
 | **Flash Memory Reclaimer** | Collect unused Python objects and optionally clear the active PyTorch allocator cache. |
 | **Flash Universal Connector (Any Type)** | Forward arbitrary ComfyUI socket payloads unchanged through a wildcard socket; it does not convert data types. |
 | **Flash Optical Flow Frame Interpolator** | Device-independent CPU OpenCV DIS/Farneback motion interpolation, with native-precision linear blending when flow is unavailable or a scene cut occurs. |
@@ -67,9 +70,40 @@ The experimental auto node selects its VapourSynth bridge only after its strict 
 | Node | Purpose |
 | --- | --- |
 | **Flash Render Tile Split** | Divide images into overlapping, edge-padded tiles that can be sent through an image model in smaller batches. |
-| **Flash Render Tile Merge** | Feather and merge processed tiles; supports uniform-resolution upscaling. |
+| **Flash Render Tile Merge** | Feather and merge the existing batched tile path; supports uniform-resolution upscaling. |
+| **Flash Render Tile Shatter (Streaming)** | Emit CPU-backed individual tile items using ComfyUI list outputs so downstream single-image nodes process tiles one at a time. |
+| **Flash Render Tile Reassemble (Streaming)** | Consume the tile list and blend with a CPU accumulator; can restore the source device on request. |
 
-There are 33 registered node IDs, including compatibility aliases for the RH DLSS5 nodes. The original latent, neural-render and token-limiter nodes remain available.
+There are 38 registered node IDs, including compatibility aliases for the RH DLSS5 nodes. The original latent, neural-render and token-limiter nodes remain available.
+
+## MiniMax H3 INT8, attention and low-VRAM rendering
+
+The H3-specific nodes follow ComfyUI's native MiniMax execution path rather than treating H3 like a generic image diffusion model.
+
+**Recommended model path**
+
+1. Load a native MiniMax H3 checkpoint with ComfyUI's normal model loader.
+2. Optionally connect **Flash H3 SageAttention Patch (Native ComfyUI)** after the model loader. It calls ComfyUI's registered Sage backend through ModelPatcher.set_model_optimized_attention; it does not replace process-global attention functions.
+3. Connect **Flash H3 Token & VRAM Coordinator** to budget target-video KV attention and configure streamed QKV / MLP activation-memory settings. The automatic chunk policy reads the active ComfyUI free-memory API; it does not unload models or change global VRAM state.
+4. Optionally add **Flash H3 AIMDO Residency Limiter** when DynamicVRAM/async weight offload is enabled. Its presets cap persistent VBAR residency in block-equivalents; they are not a cap on total device memory.
+
+**H3 attention and quality notes**
+
+H3 creates one packed multimodal transformer sequence containing text, keyframe conditioning, image/video/audio references, target audio and target video. The sparse H3 backend is allowed to prune target-video KV links only; text, audio, references and mixed boundary tiles stay dense. The token estimate reports the target-video portion, not the entire packed sequence. It uses H3's 17k+5 frame alignment, 5k+2 temporal latent geometry, 16x VAE spatial compression and 2x2 latent patching.
+
+SageAttention is opt-in. The patch preserves ComfyUI backend identity so H3-Optimizations can resolve its architecture-specific streamed QKV route. INT8 ConvRot checkpoints can show Sage-related quality artifacts in late frames or fine text; compare a fixed seed against native attention before adopting the patch. BF16 checkpoints and INT8 checkpoints do not have identical backend compatibility.
+
+**Low-VRAM render shattering**
+
+For image-model render stages, connect IMAGE → **Flash Render Tile Shatter (Streaming)** → a single-image model / processing node → **Flash Render Tile Reassemble (Streaming)**. The shatter node emits one list item per overlapping tile through ComfyUI's OUTPUT_IS_LIST contract. Normal single-image nodes execute per item; reassembly uses INPUT_IS_LIST to collect results and feather them onto a CPU canvas. CPU tile storage and CPU reassembly are the low-VRAM defaults. The legacy batched Split/Merge nodes remain available.
+
+Do not apply generic temporal shattering to H3's DiT packed sequence. Splitting audio, reference and target-video rows into independent denoise windows would change sequence context and positional relationships. H3's own video VAE already implements model-aware spatial tiling and temporal chunking; the H3 coordinator instead reduces activation pressure through the supported streamed QKV/MLP/value-memory path.
+
+**ComfyUI memory-management ownership**
+
+The new **Flash ComfyUI Memory Diagnostics** node calls only read APIs such as get_free_memory(..., torch_free_too=True) and get_total_memory(..., torch_total_too=True). It reports the VRAM state and stream count, but never calls free_memory, unload_all_models, load_models_gpu or soft_empty_cache. ComfyUI remains the only owner of model placement and offload.
+
+For implementation details, see [MiniMax H3 runtime architecture](docs/MINIMAX_H3_RUNTIME_ARCHITECTURE.md).
 
 ## Real NVIDIA DLSS-NR setup
 
