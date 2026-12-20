@@ -488,7 +488,7 @@ def plan_chunk_size(
     ram_limit_percent: float = 50.0,
     vram_limit_percent: float = 50.0,
     estimated_mb_per_frame: int = 512,
-    minimum_chunk_size: int = 1,
+    preferred_chunk_size: int = 16,
     maximum_chunk_size: int = 32,
     overlap_percent: float = 10.0,
 ) -> dict[str, Any]:
@@ -502,17 +502,17 @@ def plan_chunk_size(
     width, height, frames = int(width), int(height), int(frames)
     reserve_mb = int(reserve_mb)
     estimated_mb_per_frame = int(estimated_mb_per_frame)
-    minimum_chunk_size = int(minimum_chunk_size)
+    preferred_chunk_size = int(preferred_chunk_size)
     maximum_chunk_size = int(maximum_chunk_size)
     overlap_percent = float(overlap_percent)
     if width < 1 or height < 1 or frames < 1:
         raise ValueError("width, height and frames must be positive.")
     if estimated_mb_per_frame < 1:
         raise ValueError("estimated_mb_per_frame must be at least 1 MiB.")
-    if minimum_chunk_size < 1 or maximum_chunk_size < 1:
-        raise ValueError("minimum_chunk_size and maximum_chunk_size must be positive.")
-    if maximum_chunk_size < minimum_chunk_size:
-        raise ValueError("maximum_chunk_size must be greater than or equal to minimum_chunk_size.")
+    if preferred_chunk_size < 1 or maximum_chunk_size < 1:
+        raise ValueError("preferred_chunk_size and maximum_chunk_size must be positive.")
+    if maximum_chunk_size < preferred_chunk_size:
+        raise ValueError("maximum_chunk_size must be greater than or equal to preferred_chunk_size.")
     if not math.isfinite(overlap_percent) or not 0 <= overlap_percent <= 50:
         raise ValueError("overlap_percent must be between 0 and 50.")
 
@@ -530,12 +530,11 @@ def plan_chunk_size(
     safe_budget_available = (
         usable_bytes >= estimated_mb_per_frame * 1024 * 1024
     )
-    effective_max = min(maximum_chunk_size, frames, planner_frames)
+    effective_max = min(preferred_chunk_size, maximum_chunk_size, frames, planner_frames)
     if safe_budget_available:
-        chunk_size = max(
-            min(minimum_chunk_size, effective_max),
-            min(effective_max, max(1, memory_frames)),
-        )
+        # Memory headroom is a hard ceiling; the preferred target can never
+        # push the result above the estimated safe frame count.
+        chunk_size = min(effective_max, max(1, memory_frames))
     else:
         chunk_size = 1
     chunk_overlap = min(
