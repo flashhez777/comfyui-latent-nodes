@@ -12,6 +12,9 @@ def fake_device_info(vendor="NVIDIA", backend="cuda", free=8 * 1024**3, total=12
         "free_bytes": free,
         "total_bytes": total,
         "memory_source": "test fixture",
+        "ram_available_bytes": 24 * 1024**3,
+        "ram_total_bytes": 32 * 1024**3,
+        "ram_source": "test system RAM fixture",
         "is_nvidia_rtx50": vendor == "NVIDIA",
         "system": "TestOS",
         "python_bits": 64,
@@ -238,3 +241,99 @@ def test_comfy_memory_api_falls_back_to_torch_when_memory_methods_are_missing(mo
     monkeypatch.setattr(hardware_ops, "_memory_from_torch", lambda: fallback)
 
     assert hardware_ops._memory_from_comfy() == fallback
+
+
+
+def test_vram_plan_applies_ram_50_and_vram_77_percent_caps(monkeypatch):
+    info = fake_device_info(
+        "NVIDIA", "cuda", free=8 * 1024**3, total=12 * 1024**3
+    )
+    info.update({
+        "ram_available_bytes": 24 * 1024**3,
+        "ram_total_bytes": 32 * 1024**3,
+        "ram_source": "test system RAM fixture",
+    })
+    monkeypatch.setattr(hardware_ops, "hardware_info", lambda: info)
+    result = hardware_ops.plan_vram_budget(
+        width=1920, height=1080, frames=1, reserve_mb=0, safety_margin=0.0,
+        apply_memory_caps=True, ram_limit_percent=50, vram_limit_percent=77,
+    )
+    assert result["ram_cap_bytes"] == 16 * 1024**3
+    assert result["ram_headroom_bytes"] == 8 * 1024**3
+    assert result["vram_cap_bytes"] == int(12 * 1024**3 * 0.77)
+    assert result["vram_headroom_bytes"] == int(12 * 1024**3 * 0.77) - 4 * 1024**3
+    assert result["usable_bytes"] == result["vram_headroom_bytes"]
+    assert "RAM cap=50%" in result["report"]
+    assert "VRAM cap=77%" in result["report"]
+
+
+def test_vram_plan_uses_ram_ceiling_when_host_ram_is_the_active_device(monkeypatch):
+    info = fake_device_info(
+        "CPU", "cpu", free=12 * 1024**3, total=32 * 1024**3
+    )
+    info.update({
+        "ram_available_bytes": 12 * 1024**3,
+        "ram_total_bytes": 32 * 1024**3,
+        "ram_source": "test system RAM fixture",
+    })
+    monkeypatch.setattr(hardware_ops, "hardware_info", lambda: info)
+    result = hardware_ops.plan_vram_budget(
+        width=1920, height=1080, frames=24, reserve_mb=0, safety_margin=0.0,
+        apply_memory_caps=True, ram_limit_percent=50, vram_limit_percent=77,
+    )
+    assert result["usable_bytes"] == 0
+    assert result["ram_headroom_bytes"] == 0
+    assert "RAM cap=50%" in result["report"]
+    assert "CPU" in result["report"]
+
+
+def test_vram_plan_can_disable_percentage_caps_without_changing_legacy_budget(monkeypatch):
+    info = fake_device_info(
+        "NVIDIA", "cuda", free=8 * 1024**3, total=12 * 1024**3
+    )
+    info.update({
+        "ram_available_bytes": 24 * 1024**3,
+        "ram_total_bytes": 32 * 1024**3,
+        "ram_source": "test system RAM fixture",
+    })
+    monkeypatch.setattr(hardware_ops, "hardware_info", lambda: info)
+    result = hardware_ops.plan_vram_budget(
+        width=1920, height=1080, frames=1, reserve_mb=0, safety_margin=0.0,
+        apply_memory_caps=False, ram_limit_percent=50, vram_limit_percent=77,
+    )
+    assert result["usable_bytes"] == 8 * 1024**3
+    assert result["ram_cap_bytes"] is None
+    assert result["vram_cap_bytes"] is None
+    assert "percentage caps disabled" in result["report"]
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"ram_limit_percent": -1},
+    {"ram_limit_percent": 101},
+    {"vram_limit_percent": -1},
+    {"vram_limit_percent": 101},
+])
+def test_vram_plan_rejects_out_of_range_memory_caps(monkeypatch, kwargs):
+    monkeypatch.setattr(hardware_ops, "hardware_info", lambda: fake_device_info())
+    with pytest.raises(ValueError, match="between 0 and 100"):
+        hardware_ops.plan_vram_budget(
+            width=512, height=512, apply_memory_caps=True, **kwargs
+        )
+
+
+def test_system_ram_probe_reports_available_and_total_memory(monkeypatch):
+    import sys
+    import types
+
+    monkeypatch.setitem(
+        sys.modules, "psutil",
+        types.SimpleNamespace(
+            virtual_memory=lambda: types.SimpleNamespace(
+                available=6 * 1024**3, total=16 * 1024**3
+            )
+        )
+    )
+    available, total, source = hardware_ops._system_memory_info()
+    assert available == 6 * 1024**3
+    assert total == 16 * 1024**3
+    assert source == "psutil"
