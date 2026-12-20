@@ -34,5 +34,44 @@ class FlashUniversalConnector:
         return (value,)
 
 
-NODE_CLASS_MAPPINGS = {"FlashUniversalConnector": FlashUniversalConnector}
-NODE_DISPLAY_NAME_MAPPINGS = {"FlashUniversalConnector": "Flash Universal Connector (Any Type)"}
+class FlashUniversalMultiConnector:
+    """Route up to three arbitrary ComfyUI payloads through wildcard sockets.
+
+    This node is a pass-through router, not a type converter or value merger.
+    Each output preserves the exact Python object received by its matching input.
+    """
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {},
+            "optional": {
+                "value_a": (ANY_TYPE,),
+                "value_b": (ANY_TYPE,),
+                "value_c": (ANY_TYPE,),
+            },
+        }
+
+    RETURN_TYPES = (ANY_TYPE, ANY_TYPE, ANY_TYPE)
+    RETURN_NAMES = ("value_a", "value_b", "value_c")
+    FUNCTION = "forward"
+    CATEGORY = "Flash/Utility/Connectivity"
+    DESCRIPTION = (
+        "Three independent wildcard pass-through channels. Connect LATENT, IMAGE, "
+        "MASK, MODEL, CONDITIONING, VAE, AUDIO, VIDEO or other ComfyUI socket types "
+        "and each channel forwards its original payload unchanged. No conversion "
+        "or cross-channel mixing is performed."
+    )
+
+    def forward(self, value_a=None, value_b=None, value_c=None):
+        return (value_a, value_b, value_c)
+
+
+NODE_CLASS_MAPPINGS = {
+    "FlashUniversalConnector": FlashUniversalConnector,
+    "FlashUniversalMultiConnector": FlashUniversalMultiConnector,
+}
+NODE_DISPLAY_NAME_MAPPINGS = {
+    "FlashUniversalConnector": "Flash Universal Connector (Any Type)",
+    "FlashUniversalMultiConnector": "Flash Universal Multi Connector (3 × Any Type)",
+}

@@ -88,8 +88,8 @@ class FlashLatentBlend:
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "samples_a": ("LATENT",),
-                "samples_b": ("LATENT",),
+                "latent_a": ("LATENT",),
+                "latent_b": ("LATENT",),
                 "second_weight": ("FLOAT", {"default": 0.5, "min": 0.0, "max": 1.0, "step": 0.01}),
                 "resize_mode": (["bilinear", "bicubic", "nearest", "area"],),
             }
@@ -99,10 +99,10 @@ class FlashLatentBlend:
     RETURN_NAMES = ("samples",)
     FUNCTION = "blend"
     CATEGORY = "Flash/Latent/Blend"
-    DESCRIPTION = "Linearly mix two latents. The output follows the shape and metadata of samples_a."
+    DESCRIPTION = "Linearly mix two latents. The output follows the shape and metadata of latent_a."
 
-    def blend(self, samples_a, samples_b, second_weight, resize_mode):
-        return (blend_latents(samples_a, samples_b, second_weight, mode=resize_mode),)
+    def blend(self, latent_a, latent_b, second_weight, resize_mode):
+        return (blend_latents(latent_a, latent_b, second_weight, mode=resize_mode),)
 
 
 class FlashLatentMaskedBlend:
@@ -112,8 +112,8 @@ class FlashLatentMaskedBlend:
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "samples_a": ("LATENT",),
-                "samples_b": ("LATENT",),
+                "latent_a": ("LATENT",),
+                "latent_b": ("LATENT",),
                 "mask": ("MASK",),
                 "strength": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1.0, "step": 0.01}),
                 "resize_mode": (["bilinear", "bicubic", "nearest", "area"],),
@@ -124,13 +124,13 @@ class FlashLatentMaskedBlend:
     RETURN_NAMES = ("samples",)
     FUNCTION = "blend"
     CATEGORY = "Flash/Latent/Blend"
-    DESCRIPTION = "Blend samples_b into samples_a where the mask is white."
+    DESCRIPTION = "Blend latent_b into latent_a where the mask is white."
 
-    def blend(self, samples_a, samples_b, mask, strength, resize_mode):
+    def blend(self, latent_a, latent_b, mask, strength, resize_mode):
         return (
             masked_blend_latents(
-                samples_a,
-                samples_b,
+                latent_a,
+                latent_b,
                 mask,
                 strength=strength,
                 mode=resize_mode,

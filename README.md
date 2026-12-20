@@ -32,6 +32,8 @@ The experimental auto node selects its VapourSynth bridge only after its strict 
 | **Flash Latent Sharpen** | Apply latent-space unsharp masking. |
 | **Flash Latent Statistics** | Return min, max, mean, population standard deviation and RMS. |
 
+The latent blend sockets are named `latent_a` and `latent_b` and remain explicitly typed as `LATENT`, because their implementation performs tensor-space latent blending. The old `samples_a` / `samples_b` socket names have been removed; existing workflows using either blend node may need those two wires reconnected once after updating. No `samples_c` socket existed in the prior node definitions. For arbitrary non-LATENT data, use the three-port universal connector below instead of the latent blend nodes.
+
 **Latent layout and metadata:** image latents use `[B,C,H,W]`, video latents use `[B,C,T,H,W]`, while ComfyUI's typed audio and Hunyuan 3D latents have model-specific axes. Amplitude scaling, seeded noise, RMS normalization and statistics operate on dense floating-point latent tensors without assuming spatial axes. Generic spatial resize, target-resolution rescale, sharpening and masked blend are limited to image/video layouts and reject typed non-spatial latents. Typed non-spatial blend requires matching type and exact feature shape (batch-one broadcasting is supported). The optional `batch_index` list is validated against the batch dimension and preserved. Nested/multi-component latents are deliberately left to their model-native ComfyUI nodes; generic transforms return a clear error instead of flattening or corrupting their components.
 
 ### Neural rendering and scene guidance
@@ -65,6 +67,7 @@ The experimental auto node selects its VapourSynth bridge only after its strict 
 | **Flash H3 AIMDO Residency Limiter** | Wrap the upstream H3-Optimizations VBAR residency callback (0/1/2/4 block-equivalents or stock); controls persistent weight residency, not total VRAM. |
 | **Flash Memory Reclaimer** | Collect unused Python objects and optionally clear the active PyTorch allocator cache. |
 | **Flash Universal Connector (Any Type)** | Forward arbitrary ComfyUI socket payloads unchanged through a wildcard socket; it does not convert data types. |
+| **Flash Universal Multi Connector (3 × Any Type)** | Independently route up to three arbitrary ComfyUI values through wildcard input/output sockets (`value_a`, `value_b`, `value_c`); payload objects are forwarded unchanged. |
 | **Flash Optical Flow Frame Interpolator** | Device-independent CPU OpenCV DIS/Farneback motion interpolation, with native-precision linear blending when flow is unavailable or a scene cut occurs. |
 
 ### Tiled image processing
@@ -76,7 +79,7 @@ The experimental auto node selects its VapourSynth bridge only after its strict 
 | **Flash Render Tile Shatter (Streaming)** | Emit CPU-backed individual tile items using ComfyUI list outputs so downstream single-image nodes process tiles one at a time. |
 | **Flash Render Tile Reassemble (Streaming)** | Consume the tile list and blend with a CPU accumulator; can restore the source device on request. |
 
-There are 38 registered node IDs, including compatibility aliases for the RH DLSS5 nodes. The original latent, neural-render and token-limiter nodes remain available.
+There are 39 registered node IDs, including compatibility aliases for the RH DLSS5 nodes. The original latent, neural-render and token-limiter nodes remain available.
 
 ## MiniMax H3 INT8, attention and low-VRAM rendering
 
