@@ -329,8 +329,8 @@ def apply_token_merging(
         return (
             patched_model,
             "Flash Token Merging not applied: this model patcher does not expose the "
-            "required self-attention patch hooks. The cloned model retains native "
-            "ComfyUI attention and execution behavior unchanged.",
+            "required self-attention patch hooks. The cloned model retains native model "
+            "behavior and ComfyUI attention unchanged.",
         )
 
     unmerge_context: contextvars.ContextVar[MergeFunction] = contextvars.ContextVar(
