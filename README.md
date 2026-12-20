@@ -165,10 +165,15 @@ The automatic backend does not create a model for you. It requires a real connec
 
 The model-inference path uses the VRAM recommendations to:
 
-- preserve the complete input image batch, original seed and conditioning objects for one native KSampler call;
+- preserve the complete input image batch, internally generated execution seed and conditioning objects for one native KSampler call;
 - use tiled VAE encode/decode when selected and supported by the connected VAE;
 - keep memory planning advisory and let ComfyUI manage model offload;
 - report the selected tile dimensions, overlap and detected device.
+
+
+**Memory ceilings:** the default planner limits recommended additional allocation so total occupancy stays at or below **50% of detected system RAM and 50% of detected VRAM**. It calculates each ceiling as a percentage of total capacity minus memory already in use, then also respects the normal free-memory estimate, reserve and safety margin. The controls can be overridden independently or disabled. Missing host-RAM telemetry is reported as unavailable; it is not guessed. These are planning limits, not OS-level hard locks, reservations, or allocator enforcement. ComfyUI remains responsible for actual placement/offload.
+
+**Flash Chunk Size Tuner** outputs chunk_size, chunk_overlap, chunk_count, usable-memory MiB and estimated per-chunk memory. It combines the current RAM/VRAM-limited budget with the planner's temporal window and a configurable estimated working set per frame. Connect its integer outputs to the corresponding downstream chunk/window controls. The working-set estimate is adjustable because different models, precision, attention kernels, adapters and control branches have different memory costs. If the measured budget cannot cover even one estimated frame, it emits a one-frame minimum and marks that fallback in its report; it cannot guarantee that a run will avoid OOM.
 
 The manager separately computes the visual-token estimate and outputs recommended dimensions/frame count. The planner subtracts a configurable safety margin and memory reserve. Its estimate cannot know every model's activation size, allocator fragmentation, custom nodes, adapters, ControlNet weights or runtime copies. It is not a hard VRAM reservation or a guarantee against out-of-memory errors. When the connected VAE does not provide tiled methods, the node falls back to its standard encode/decode methods and reports that fact.
 
