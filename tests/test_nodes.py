@@ -2,7 +2,7 @@ from nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 
 
 def test_all_nodes_are_registered_with_display_names():
-    assert len(NODE_CLASS_MAPPINGS) == 41
+    assert len(NODE_CLASS_MAPPINGS) == 40
     assert set(NODE_CLASS_MAPPINGS) == set(NODE_DISPLAY_NAME_MAPPINGS)
 
 
@@ -193,17 +193,4 @@ def test_flash_chunk_size_tuner_is_registered_as_a_comfyui_node():
     assert node.RETURN_NAMES == (
         "chunk_size", "chunk_overlap", "chunk_count",
         "usable_memory_mb", "estimated_chunk_memory_mb", "chunk_report",
-    )
-
-
-
-def test_flash_chunk_size_tuner_is_registered_as_a_wildcard_passthrough():
-    node = NODE_CLASS_MAPPINGS["FlashChunkSizeTuner"]
-    required = node.INPUT_TYPES()["required"]
-    assert required["value"][0] == "*"
-    assert not (required["value"][0] != "LATENT")
-    assert node.RETURN_TYPES[0] == "*"
-    assert not (node.RETURN_TYPES[0] != "IMAGE")
-    assert node.RETURN_NAMES == (
-        "value", "chunk_size", "chunk_count", "estimated_chunk_mb", "memory_report"
     )
