@@ -283,7 +283,7 @@ def test_comfy_model_render_autogenerates_sampler_seed_without_seed_argument(mon
 
 
 
-def test_auto_vram_manager_exposes_50_percent_ram_and_77_percent_vram_overrides(monkeypatch):
+def test_auto_vram_manager_exposes_50_percent_ram_and_vram_overrides(monkeypatch):
     required = advanced_nodes.FlashAutoVRAMManager.INPUT_TYPES()["required"]
     assert required["apply_memory_caps"][0] == "BOOLEAN"
     assert required["apply_memory_caps"][1]["default"] is True
@@ -313,7 +313,7 @@ def test_auto_vram_manager_exposes_50_percent_ram_and_77_percent_vram_overrides(
     )
     assert calls[0]["apply_memory_caps"] is True
     assert calls[0]["ram_limit_percent"] == 50
-    assert calls[0]["vram_limit_percent"] == 77
+    assert calls[0]["vram_limit_percent"] == 50
     assert len(result) == 11
 
 
@@ -371,7 +371,7 @@ def test_chunk_size_tuner_exposes_composable_integer_outputs(monkeypatch):
         width=1920, height=1080, frames=24, workload="balanced",
         reserve_mb=512, safety_margin=0.2, apply_memory_caps=True,
         ram_limit_percent=50, vram_limit_percent=50,
-        estimated_mb_per_frame=256, minimum_chunk_size=1,
+        estimated_mb_per_frame=256, preferred_chunk_size=16,
         maximum_chunk_size=16, overlap_percent=25,
     )
     assert calls[0]["vram_limit_percent"] == 50
