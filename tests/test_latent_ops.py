@@ -3,7 +3,7 @@ import torch
 
 from latent_ops import (
     add_latent_noise, blend_latents, latent_statistics, masked_blend_latents,
-    normalize_latent, resize_latent, scale_latent, sharpen_latent,
+    normalize_latent, rescale_latent, resize_latent, scale_latent, sharpen_latent,
 )
 
 
