@@ -65,6 +65,7 @@ The experimental auto node selects its VapourSynth bridge only after its strict 
 | **Flash H3 AIMDO Residency Limiter** | Wrap the upstream H3-Optimizations VBAR residency callback (0/1/2/4 block-equivalents or stock); controls persistent weight residency, not total VRAM. |
 | **Flash Memory Reclaimer** | Collect unused Python objects and optionally clear the active PyTorch allocator cache. |
 | **Flash Universal Connector (Any Type)** | Forward arbitrary ComfyUI socket payloads unchanged through a wildcard socket; it does not convert data types. |
+| **Flash Universal Multi Connector (3 × Any Type)** | Independently route up to three arbitrary ComfyUI values through wildcard input/output sockets (`value_a`, `value_b`, `value_c`); payload objects are forwarded unchanged. |
 | **Flash Optical Flow Frame Interpolator** | Device-independent CPU OpenCV DIS/Farneback motion interpolation, with native-precision linear blending when flow is unavailable or a scene cut occurs. |
 
 ### Tiled image processing
@@ -76,7 +77,7 @@ The experimental auto node selects its VapourSynth bridge only after its strict 
 | **Flash Render Tile Shatter (Streaming)** | Emit CPU-backed individual tile items using ComfyUI list outputs so downstream single-image nodes process tiles one at a time. |
 | **Flash Render Tile Reassemble (Streaming)** | Consume the tile list and blend with a CPU accumulator; can restore the source device on request. |
 
-There are 38 registered node IDs, including compatibility aliases for the RH DLSS5 nodes. The original latent, neural-render and token-limiter nodes remain available.
+There are 39 registered node IDs, including compatibility aliases for the RH DLSS5 nodes. The original latent, neural-render and token-limiter nodes remain available.
 
 ## MiniMax H3 INT8, attention and low-VRAM rendering
 
