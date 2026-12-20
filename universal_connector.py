@@ -34,16 +34,6 @@ class FlashUniversalConnector:
         return (value,)
 
 
-NODE_CLASS_MAPPINGS = {
-    "FlashUniversalConnector": FlashUniversalConnector,
-    "FlashUniversalMultiConnector": FlashUniversalMultiConnector,
-}
-NODE_DISPLAY_NAME_MAPPINGS = {
-    "FlashUniversalConnector": "Flash Universal Connector (Any Type)",
-    "FlashUniversalMultiConnector": "Flash Universal Multi Connector (3 × Any Type)",
-}
-
-
 class FlashUniversalMultiConnector:
     """Route up to three arbitrary ComfyUI payloads through wildcard sockets.
 
@@ -77,3 +67,11 @@ class FlashUniversalMultiConnector:
         return (value_a, value_b, value_c)
 
 
+NODE_CLASS_MAPPINGS = {
+    "FlashUniversalConnector": FlashUniversalConnector,
+    "FlashUniversalMultiConnector": FlashUniversalMultiConnector,
+}
+NODE_DISPLAY_NAME_MAPPINGS = {
+    "FlashUniversalConnector": "Flash Universal Connector (Any Type)",
+    "FlashUniversalMultiConnector": "Flash Universal Multi Connector (3 × Any Type)",
+}
