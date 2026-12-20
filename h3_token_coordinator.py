@@ -223,6 +223,7 @@ def format_report(
             f"Lower-retention attention-VRAM path: {'enabled' if settings.lower_attention_vram else 'disabled'}",
             "The token estimate covers target video only. Exact packed sequence length also includes text, audio, references and conditioning.",
             "Sparse attention reduces target-video KV links; it does not delete latent rows or remove audio/reference conditioning.",
+            "Text, audio, reference and mixed boundary context remain dense in the H3 sparse-attention path.",
             "Chunking and sparse budgets are advisory model policies, not a guarantee that every render will fit in VRAM.",
         )
     )

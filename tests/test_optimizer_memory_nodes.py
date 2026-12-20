@@ -56,4 +56,4 @@ def test_comfy_memory_diagnostics_falls_back_when_manager_api_is_missing(monkeyp
     })
     report, policy = optimizer_nodes.FlashComfyMemoryDiagnostics().inspect()
     assert "unavailable" in report.lower()
-    assert "not available" in policy.lower()
+    assert "not fully available" in policy.lower()

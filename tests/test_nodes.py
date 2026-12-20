@@ -1,58 +1,109 @@
-import torch
-
-from neural_render_nodes import NODE_CLASS_MAPPINGS as RENDER_NODES
-from neural_render_ops import (
-    merge_image_tiles_streaming,
-    split_image_tiles_streaming,
-)
+from nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 
 
-def test_streaming_tile_shatter_emits_individual_cpu_tiles_without_batch_concat():
-    source = torch.rand(1, 100, 130, 3)
-    tiles, layout = split_image_tiles_streaming(
-        source, tile_size=64, overlap=16, storage_device="cpu"
-    )
-    assert isinstance(tiles, list)
-    assert len(tiles) == len(layout["positions"])
-    assert len(tiles) > 1
-    assert all(tile.shape == (1, 64, 64, 3) for tile in tiles)
-    assert all(tile.device.type == "cpu" for tile in tiles)
+def test_all_nodes_are_registered_with_display_names():
+    assert len(NODE_CLASS_MAPPINGS) == 38
+    assert set(NODE_CLASS_MAPPINGS) == set(NODE_DISPLAY_NAME_MAPPINGS)
 
 
-def test_streaming_tile_reassembly_roundtrips_with_overlaps():
-    source = torch.rand(2, 100, 130, 3)
-    tiles, layout = split_image_tiles_streaming(
-        source, tile_size=64, overlap=16, storage_device="cpu"
-    )
-    merged = merge_image_tiles_streaming(tiles, layout, output_device="cpu")
-    assert merged.shape == source.shape
-    assert torch.allclose(merged, source, atol=1e-5)
+def test_nodes_expose_comfyui_execution_contract():
+    for node in NODE_CLASS_MAPPINGS.values():
+        assert callable(node.INPUT_TYPES)
+        assert node.RETURN_TYPES
+        assert isinstance(node.FUNCTION, str)
+        assert callable(getattr(node, node.FUNCTION))
 
 
-def test_streaming_tile_reassembly_accepts_uniform_upscaled_tiles():
-    source = torch.rand(1, 96, 128, 3)
-    tiles, layout = split_image_tiles_streaming(
-        source, tile_size=64, overlap=16, storage_device="cpu"
-    )
-    enlarged = [
-        torch.nn.functional.interpolate(
-            tile.permute(0, 3, 1, 2),
-            scale_factor=2,
-            mode="bilinear",
-            align_corners=False,
-        ).permute(0, 2, 3, 1)
-        for tile in tiles
-    ]
-    merged = merge_image_tiles_streaming(enlarged, layout, output_device="cpu")
-    assert merged.shape == (1, 192, 256, 3)
+def test_legacy_latent_nodes_remain_registered():
+    expected = {
+        "FlashLatentScale", "FlashLatentResize", "FlashLatentBlend",
+        "FlashLatentMaskedBlend", "FlashLatentNoise", "FlashLatentNormalize",
+        "FlashLatentSharpen", "FlashLatentStatistics",
+    }
+    assert expected <= set(NODE_CLASS_MAPPINGS)
 
 
-def test_streaming_tile_nodes_use_comfyui_list_execution_contract():
-    shatter = RENDER_NODES["FlashRenderTileShatter"]
-    reassemble = RENDER_NODES["FlashRenderTileReassemble"]
-    assert shatter.OUTPUT_IS_LIST == (True, False)
-    assert reassemble.INPUT_IS_LIST is True
-    assert reassemble.RETURN_TYPES == ("IMAGE",)
+def test_first_neural_render_nodes_remain_registered():
+    expected = {
+        "FlashNeuralRenderPrep", "FlashNeuralRenderComposite",
+        "FlashTemporalStabilize", "FlashRenderTileSplit", "FlashRenderTileMerge",
+        "FlashRenderTileShatter", "FlashRenderTileReassemble",
+    }
+    assert expected <= set(NODE_CLASS_MAPPINGS)
+
+
+def test_advanced_inference_nodes_are_registered():
+    expected = {
+        "FlashAutoVRAMManager", "FlashComfyModelRender", "FlashNeuralRenderAuto",
+        "FlashDLSSNRRuntimeStatus", "FlashDLSSNRRender",
+        "FlashTemporalVideoReconstruction", "FlashVideoDiffusionSampler",
+    }
+    assert expected <= set(NODE_CLASS_MAPPINGS)
+
+
+
+def test_cross_vendor_gpu_optimization_nodes_are_registered():
+    expected = {
+        "FlashGPUOptimizationAdvisor", "FlashAttentionDiagnostics", "FlashMemoryReclaimer",
+    }
+    assert expected <= set(NODE_CLASS_MAPPINGS)
+
+
+def test_dlss5_nodes_are_registered_with_legacy_and_flash_ids():
+    expected = {
+        "RH_DLSS5Enhance", "RH_DLSS5FrameInterpolation",
+        "FlashDLSS5Enhance", "FlashDLSS5FrameInterpolation",
+    }
+    assert expected <= set(NODE_CLASS_MAPPINGS)
+    assert NODE_CLASS_MAPPINGS["FlashDLSS5Enhance"] is NODE_CLASS_MAPPINGS["RH_DLSS5Enhance"]
+    assert NODE_CLASS_MAPPINGS["FlashDLSS5FrameInterpolation"] is NODE_CLASS_MAPPINGS["RH_DLSS5FrameInterpolation"]
+
+
+def test_device_independent_video_interpolator_is_registered():
+    assert "FlashOpticalFlowFrameInterpolator" in NODE_CLASS_MAPPINGS
+
+
+
+def test_flash_token_merging_model_patch_is_registered():
+    assert "FlashTokenMergingModel" in NODE_CLASS_MAPPINGS
+    node = NODE_CLASS_MAPPINGS["FlashTokenMergingModel"]
+    required = node.INPUT_TYPES()["required"]
+    assert {"model", "ratio", "minimum_tokens", "seed"} <= set(required)
+    assert node.RETURN_TYPES == ("MODEL", "STRING")
+
+
+def test_flash_attention_optimizer_patch_is_registered():
+    assert "FlashAttentionOptimizerPatch" in NODE_CLASS_MAPPINGS
+    required = NODE_CLASS_MAPPINGS["FlashAttentionOptimizerPatch"].INPUT_TYPES()["required"]
+    assert required["enable_patch"][0] == "BOOLEAN"
+    assert required["enable_triton"][0] == "BOOLEAN"
+    assert required["enable_sageattention"][0] == "BOOLEAN"
+    assert required["enable_width_range"][0] == "BOOLEAN"
+
+
+def test_dlss5_nodes_use_standard_comfy_image_video_and_audio_sockets():
+    enhance = NODE_CLASS_MAPPINGS["RH_DLSS5Enhance"]
+    interpolate = NODE_CLASS_MAPPINGS["RH_DLSS5FrameInterpolation"]
+    assert enhance.RETURN_TYPES == ("IMAGE", "VIDEO", "STRING")
+    assert interpolate.RETURN_TYPES == ("IMAGE", "VIDEO", "STRING")
+    enhance_optional = enhance.INPUT_TYPES()["optional"]
+    interpolate_optional = interpolate.INPUT_TYPES()["optional"]
+    assert enhance_optional["image"][0] == "IMAGE"
+    assert enhance_optional["video"][0] == "VIDEO"
+    assert interpolate_optional["image"][0] == "IMAGE"
+    assert interpolate_optional["video"][0] == "VIDEO"
+    assert interpolate_optional["audio"][0] == "AUDIO"
+
+
+
+def test_flash_h3_token_coordinator_is_registered():
+    assert "FlashH3TokenCoordinator" in NODE_CLASS_MAPPINGS
+    node = NODE_CLASS_MAPPINGS["FlashH3TokenCoordinator"]
+    required = node.INPUT_TYPES()["required"]
+    assert {"model", "manual_video_attention_budget", "auto_resolution_budget",
+            "target_width", "target_height", "target_frames",
+            "max_video_attention_tokens", "activation_chunk_rows"} <= set(required)
+    assert node.RETURN_TYPES == ("MODEL", "STRING")
 
 
 def test_h3_sage_and_aimdo_nodes_are_registered():

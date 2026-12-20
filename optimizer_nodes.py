@@ -217,7 +217,7 @@ class FlashComfyMemoryDiagnostics:
             vram_state = getattr(vram_state, "name", str(vram_state or "unavailable"))
             streams = getattr(manager, "NUM_STREAMS", None)
             smart_memory = getattr(manager, "DISABLE_SMART_MEMORY", None)
-            policy = "\n".join((
+            policy_lines = [
                 "ComfyUI model-management policy (read-only)",
                 f"VRAM state: {vram_state}",
                 f"NUM_STREAMS={streams if streams is not None else 'unavailable'}",
@@ -225,7 +225,12 @@ class FlashComfyMemoryDiagnostics:
                 f"Selected device: {device}",
                 "ComfyUI remains responsible for model placement, asynchronous weight offload and model eviction.",
                 "Flash nodes do not call free_memory(), unload_all_models() or load_models_gpu() from this diagnostic.",
-            ))
+            ]
+            if api_error:
+                policy_lines.append(f"ComfyUI memory API detail: {api_error}")
+                if "incomplete" in api_error.lower():
+                    policy_lines.append("ComfyUI memory APIs are not fully available in this runtime.")
+            policy = "\n".join(policy_lines)
         return "\n".join(memory_lines), policy
 
 
