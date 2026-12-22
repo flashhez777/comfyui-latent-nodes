@@ -116,7 +116,7 @@ _family("cosmos", "Cosmos", "Cosmos / CogVideoX / Mochi", [
 MODEL_AWARE_OPERATIONS = {
     "resolution_plan", "frame_grid", "token_budget", "memory_plan",
     "empty_latent", "image_to_video", "h3_image_to_video",
-    "hunyuan15_i2v", "hunyuan_temporal", "cosmos_i2v",
+    "wan_control", "hunyuan15_i2v", "hunyuan_temporal", "cosmos_i2v",
 }
 
 
