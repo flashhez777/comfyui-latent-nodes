@@ -173,7 +173,7 @@ def test_wan_image_to_video_builds_native_concat_conditioning_and_noise_mask():
 
 
 def test_minimax_h3_model_check_reports_wrong_architecture_without_mutating_model():
-    report, compatible = NODE_CLASS_MAPPINGS["FlashMiniMaxH3ModelCheck"]().execute(
+    report, compatible, _passthrough = NODE_CLASS_MAPPINGS["FlashMiniMaxH3ModelCheck"]().execute(
         model=ModelPatcherStub(WAN22())
     )
     assert compatible is False
@@ -262,7 +262,7 @@ def test_hunyuan15_image_to_video_builds_native_concat_latent_and_mask():
             ),
         },
     )()
-    positive, negative, latent = NODE_CLASS_MAPPINGS[
+    positive, negative, latent, _passthrough = NODE_CLASS_MAPPINGS[
         "FlashHunyuanVideo15ImageToVideo"
     ]().execute(
         positive=conditioning,
@@ -297,7 +297,7 @@ def test_wan_fun_control_uses_connected_vae_without_model_variable_errors():
             ),
         },
     )()
-    positive, negative, latent = NODE_CLASS_MAPPINGS["FlashWanFunControl"]().execute(
+    positive, negative, latent, _passthrough = NODE_CLASS_MAPPINGS["FlashWanFunControl"]().execute(
         positive=conditioning,
         negative=conditioning,
         vae=vae,
@@ -328,7 +328,7 @@ def test_ltx_image_to_video_uses_ltx_temporal_grid_and_noise_mask():
             ),
         },
     )()
-    positive, negative, latent = NODE_CLASS_MAPPINGS["FlashLTXImageToVideo"]().execute(
+    positive, negative, latent, _passthrough = NODE_CLASS_MAPPINGS["FlashLTXImageToVideo"]().execute(
         positive=conditioning,
         negative=conditioning,
         vae=vae,
