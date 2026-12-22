@@ -430,6 +430,8 @@ def _set_reference_conditioning(conditioning: Any, family: str, latent: torch.Te
     if family == "wan":
         mask = torch.zeros((1, 1, 1, latent.shape[-2], latent.shape[-1]), dtype=torch.float32, device=latent.device)
         return _copy_conditioning(conditioning, {"concat_latent_image": latent, "concat_mask": mask})
+    if family in {"hunyuan", "ltx", "sd"}:
+        return [[item[0], dict(item[1]) if len(item) > 1 and isinstance(item[1], dict) else {}] for item in conditioning]
     refs = []
     if conditioning and len(conditioning[0]) > 1:
         refs = list(conditioning[0][1].get("reference_latents", []))
@@ -709,6 +711,8 @@ def execute_model_node(operation: str, family: str, **kw):
     if operation == "latent_normalize":
         latent = kw["samples"]
         samples = _latent_samples(latent)
+        if getattr(samples, "is_nested", False):
+            raise ValueError("Nested MiniMax H3 AV latents must be normalized by their model-native video/audio components.")
         target = float(kw["target_rms"])
         rms = samples.float().square().mean().sqrt()
         return (_latent_copy(latent, (samples * (target / rms.clamp_min(1e-8))).to(samples.dtype)),)
@@ -829,6 +833,11 @@ def execute_model_node(operation: str, family: str, **kw):
         control_latent = vae.encode(control[..., :3])
         if control_latent.ndim == 4:
             control_latent = control_latent.unsqueeze(2)
+        if control_latent.shape[2] < temporal:
+            pad = torch.zeros((*control_latent.shape[:2], temporal - control_latent.shape[2], *control_latent.shape[-2:]), device=control_latent.device, dtype=control_latent.dtype)
+            control_latent = torch.cat((control_latent, pad), dim=2)
+        else:
+            control_latent = control_latent[:, :, :temporal]
         mask = mask.unsqueeze(2).expand(-1, -1, temporal, -1, -1)
         resized_mask = F.interpolate(mask, size=(temporal, control_latent.shape[-2], control_latent.shape[-1]), mode="trilinear", align_corners=False)
         values = {"vace_video": control_latent, "vace_mask": resized_mask}
