@@ -201,7 +201,7 @@ def test_adaptive_chunk_can_be_disabled_to_preserve_manual_rows():
     assert settings.activation_chunk_rows == 4096
 
 
-def test_automatic_vram_chunking_uses_comfy_free_memory_without_changing_manual_policy(monkeypatch):
+def test_automatic_and_manual_h3_chunks_obey_the_40_mib_workspace_cap(monkeypatch):
     monkeypatch.setattr(module, "_available_free_memory_bytes", lambda: 2 * 1024**3)
     calls, plan = _install_fake_h3_backend(monkeypatch)
     model = object()
@@ -216,7 +216,7 @@ def test_automatic_vram_chunking_uses_comfy_free_memory_without_changing_manual_
         model, activation_chunk_rows=4096, automatic_vram_chunking=False,
         auto_resolution_budget=False,
     )
-    assert manual_plan.memory.kwargs["chunk_rows"] == 4096
+    assert manual_plan.memory.kwargs["chunk_rows"] == 1280
 
 
 def _install_fake_comfy_sage(monkeypatch, *, available=True, nvidia=True, device_type="cuda"):
