@@ -429,3 +429,20 @@ def test_wan22_empty_latent_uses_native_48_channel_sixteenth_scale():
     )[0]
     assert latent["samples"].shape == (1, 48, 2, 8, 8)
     assert latent["downscale_ratio_spacial"] == 16
+
+
+
+def test_model_input_is_only_exposed_by_operations_that_use_or_validate_it():
+    music_inputs = NODE_CLASS_MAPPINGS["FlashMiniMaxH3Music3AudioPlanner"].INPUT_TYPES()
+    assert "model" not in music_inputs["required"]
+    assert "model" not in music_inputs.get("optional", {})
+
+    prompt_inputs = NODE_CLASS_MAPPINGS["FlashWanPromptStyler"].INPUT_TYPES()
+    assert "model" not in prompt_inputs["required"]
+    assert "model" not in prompt_inputs.get("optional", {})
+
+    latent_inputs = NODE_CLASS_MAPPINGS["FlashWanEmptyLatent"].INPUT_TYPES()
+    assert "model" in latent_inputs.get("optional", {})
+
+    video_inputs = NODE_CLASS_MAPPINGS["FlashHunyuanVideo15ImageToVideo"].INPUT_TYPES()
+    assert "model" in video_inputs.get("optional", {})
