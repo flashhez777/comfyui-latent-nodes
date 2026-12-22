@@ -2,7 +2,7 @@ from nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 
 
 def test_all_nodes_are_registered_with_display_names():
-    assert len(NODE_CLASS_MAPPINGS) == 242
+    assert len(NODE_CLASS_MAPPINGS) == 243
     assert set(NODE_CLASS_MAPPINGS) == set(NODE_DISPLAY_NAME_MAPPINGS)
 
 
@@ -195,3 +195,28 @@ def test_flash_chunk_size_tuner_is_registered_as_a_comfyui_node():
         "usable_memory_mb", "estimated_chunk_memory_mb", "chunk_report",
         "universal_output",
     )
+
+
+
+def test_ace_music_flash_audio_latent_matches_native_comfyui_contract():
+    node = NODE_CLASS_MAPPINGS["FlashACEMusicFlashAudioLatent"]()
+    latent, duration, report, universal = node.create(
+        seconds=30.0, batch_size=2, universal_input="roundtrip"
+    )
+    assert latent["samples"].shape == (2, 128, 750)
+    assert latent["type"] == "audio"
+    assert latent["downscale_ratio_temporal"] == 1920
+    assert duration == 30.0
+    assert "25 frames per second" in report
+    assert universal == "roundtrip"
+
+
+def test_all_registered_nodes_expose_universal_passthrough_contract():
+    for node in NODE_CLASS_MAPPINGS.values():
+        inputs = node.INPUT_TYPES()
+        optional = inputs.get("optional", {})
+        assert "universal_input" in optional or any(
+            isinstance(desc, tuple) and desc and desc[0] == "*"
+            for group in inputs.values() for desc in group.values()
+        )
+        assert "*" in node.RETURN_TYPES
