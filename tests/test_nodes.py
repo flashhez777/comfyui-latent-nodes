@@ -2,7 +2,7 @@ from nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 
 
 def test_all_nodes_are_registered_with_display_names():
-    assert len(NODE_CLASS_MAPPINGS) == 240
+    assert len(NODE_CLASS_MAPPINGS) == 242
     assert set(NODE_CLASS_MAPPINGS) == set(NODE_DISPLAY_NAME_MAPPINGS)
 
 
@@ -70,7 +70,7 @@ def test_flash_token_merging_model_patch_is_registered():
     required = node.INPUT_TYPES()["required"]
     assert {"model", "ratio", "minimum_tokens"} <= set(required)
     assert "seed" not in required
-    assert node.RETURN_TYPES == ("MODEL", "STRING")
+    assert node.RETURN_TYPES == ("MODEL", "STRING", "*")
 
 
 def test_flash_attention_optimizer_patch_is_registered():
@@ -85,8 +85,8 @@ def test_flash_attention_optimizer_patch_is_registered():
 def test_dlss5_nodes_use_standard_comfy_image_video_and_audio_sockets():
     enhance = NODE_CLASS_MAPPINGS["RH_DLSS5Enhance"]
     interpolate = NODE_CLASS_MAPPINGS["RH_DLSS5FrameInterpolation"]
-    assert enhance.RETURN_TYPES == ("IMAGE", "VIDEO", "STRING")
-    assert interpolate.RETURN_TYPES == ("IMAGE", "VIDEO", "STRING")
+    assert enhance.RETURN_TYPES == ("IMAGE", "VIDEO", "STRING", "*")
+    assert interpolate.RETURN_TYPES == ("IMAGE", "VIDEO", "STRING", "*")
     enhance_optional = enhance.INPUT_TYPES()["optional"]
     interpolate_optional = interpolate.INPUT_TYPES()["optional"]
     assert enhance_optional["image"][0] == "IMAGE"
@@ -118,7 +118,7 @@ def test_h3_sage_and_aimdo_nodes_are_registered():
 
 def test_comfy_memory_diagnostics_is_registered():
     node = NODE_CLASS_MAPPINGS["FlashComfyMemoryDiagnostics"]
-    assert node.RETURN_TYPES == ("STRING", "STRING")
+    assert node.RETURN_TYPES == ("STRING", "STRING", "*")
     assert callable(getattr(node, node.FUNCTION))
 
 
@@ -193,4 +193,5 @@ def test_flash_chunk_size_tuner_is_registered_as_a_comfyui_node():
     assert node.RETURN_NAMES == (
         "chunk_size", "chunk_overlap", "chunk_count",
         "usable_memory_mb", "estimated_chunk_memory_mb", "chunk_report",
+        "universal_output",
     )
