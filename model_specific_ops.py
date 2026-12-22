@@ -415,7 +415,7 @@ def _build_empty_latent(family: str, width: int, height: int, frames: int, batch
         compression = _spatial_compression(vae, profile)
         shape = (batch_size, channels, height // compression, width // compression)
     else:
-        shape = _video_latent_shape(family, width, height, frames, batch_size, vae)
+        shape = _video_latent_shape(family, width, height, frames, batch_size, vae, model)
     latent = torch.zeros(shape, device=_intermediate_device(), dtype=torch.float32)
     result = {"samples": latent, "type": "image" if len(shape) == 4 else "video"}
     if len(shape) == 5:
