@@ -779,6 +779,8 @@ def execute_model_node(operation: str, family: str, **kw):
         indexes = sorted(set(indexes))
         return (json.dumps([{"resolved_frame_index": i, "seconds": i / 24.0} for i in indexes]),)
     if operation == "h3_audio_guide":
+        if kw.get("audio_vae") is None:
+            raise ValueError("MiniMax H3 audio guide requires the audio_vae input.")
         latent = kw["latent"]["samples"]
         if not getattr(latent, "is_nested", False) or len(latent.tensors) != 2 or latent.tensors[0].shape[1] != 24:
             raise ValueError("MiniMax H3 audio guide requires the native nested 24-channel video + audio latent.")
