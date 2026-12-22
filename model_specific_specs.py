@@ -115,6 +115,37 @@ def _make_node(spec: tuple[str, str, str, str, str]):
     def input_types_method(cls):
         required_inputs = copy.deepcopy(required)
         optional_inputs = copy.deepcopy(optional)
+        profile = __import__(
+            f"{__package__ + '.' if __package__ else ''}model_specific_ops",
+            fromlist=["MODEL_PROFILES"],
+        ).MODEL_PROFILES[family]
+        frame_defaults = {
+            "minimax": (124, 5, 3600, 17),
+            "wan": (81, 1, 100000, 4),
+            "flux": (1, 1, 1, 1),
+            "qwen": (1, 1, 1, 1),
+            "hunyuan": (129, 1, 100000, 4),
+            "ltx": (97, 9, 100000, 8),
+            "sd": (1, 1, 1, 1),
+            "cosmos": (121, 1, 100000, 1),
+        }
+        default_frames, frame_min, frame_max, frame_step = frame_defaults[family]
+        for key, default, step in (
+            ("width", int(profile["width"]), int(profile["width_multiple"])),
+            ("height", int(profile["height"]), int(profile["height_multiple"])),
+        ):
+            if key in required_inputs and isinstance(required_inputs[key], tuple) and len(required_inputs[key]) > 1:
+                options = dict(required_inputs[key][1])
+                options.update({"default": default, "step": step})
+                required_inputs[key] = (required_inputs[key][0], options)
+        if "frames" in required_inputs and len(required_inputs["frames"]) > 1:
+            options = dict(required_inputs["frames"][1])
+            options.update({"default": default_frames, "min": frame_min, "max": frame_max, "step": frame_step})
+            required_inputs["frames"] = (required_inputs["frames"][0], options)
+        if "fps" in required_inputs and len(required_inputs["fps"]) > 1:
+            options = dict(required_inputs["fps"][1])
+            options.update({"default": float(profile["fps"])})
+            required_inputs["fps"] = (required_inputs["fps"][0], options)
         if "model" not in required_inputs and "model" not in optional_inputs and schema not in {"MODEL_CHECK", "MODEL_PROFILE", "MODEL_ROUTER", "MODEL_SWITCH", "SD_REF_SWITCH"}:
             optional_inputs["model"] = ("MODEL",)
         return {"required": required_inputs, "optional": optional_inputs}
