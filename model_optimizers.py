@@ -22,6 +22,7 @@ class FlashMiniMaxH3Optimizer(FlashH3TokenCoordinator):
     RETURN_TYPES = ("MODEL", "STRING", ANY_TYPE)
     RETURN_NAMES = ("optimized_model", "optimization_report", "universal_output")
     CATEGORY = "Flash/Models/MiniMax H3/Optimization"
+    FLASH_UNIVERSAL_IO = True
     DESCRIPTION = (
         "Model-scoped MiniMax H3 optimization. Uses the H3-Optimizations plan API "
         "for native 17k+5 video attention budgeting and streamed activation memory. "
@@ -64,6 +65,7 @@ class FlashWanFluxOptimizer:
     RETURN_NAMES = ("optimized_model", "optimization_report", "universal_output")
     FUNCTION = "patch"
     CATEGORY = "Flash/Models/Wan + FLUX/Optimization"
+    FLASH_UNIVERSAL_IO = True
     DESCRIPTION = (
         "Architecture-checked Wan 2.1/2.2 and FLUX attention optimization. "
         "Attaches SageAttention/Triton dispatch only to a cloned ModelPatcher; "
