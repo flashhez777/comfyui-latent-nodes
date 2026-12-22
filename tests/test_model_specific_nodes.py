@@ -159,7 +159,7 @@ def test_wan_image_to_video_builds_native_concat_conditioning_and_noise_mask():
     image = torch.rand(1, 64, 64, 3)
     conditioning = [[torch.ones(1, 2, 4), {}]]
     vae = type("FakeVAE", (), {"latent_channels": 16, "spacial_compression_encode": lambda self: 8,
-                                "encode": lambda self, pixels: torch.ones(1, 16, max(1, pixels.shape[0] // 4), pixels.shape[1] // 8, pixels.shape[2] // 8)})()
+                                "encode": lambda self, pixels: torch.ones(1, 16, max(1, (pixels.shape[0] - 1) // 4 + 1), pixels.shape[1] // 8, pixels.shape[2] // 8)})()
     positive, negative, latent = NODE_CLASS_MAPPINGS[
         "FlashWanImageToVideo"
     ]().execute(
