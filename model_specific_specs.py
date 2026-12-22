@@ -6,8 +6,10 @@ import copy
 
 if __package__:
     from .model_specific_ops import MODEL_PROFILES, SCHEMAS, execute_model_node
+    from .universal_connector import ANY_TYPE
 else:  # pragma: no cover
     from model_specific_ops import MODEL_PROFILES, SCHEMAS, execute_model_node
+    from universal_connector import ANY_TYPE
 
 
 # Family key, stable ComfyUI node ID, display name, schema, operation.
@@ -145,17 +147,38 @@ def _make_node(spec: tuple[str, str, str, str, str]):
             required_inputs["fps"] = (required_inputs["fps"][0], options)
         if "model" not in required_inputs and "model" not in optional_inputs and schema not in {"MODEL_CHECK", "MODEL_PROFILE", "MODEL_ROUTER", "MODEL_SWITCH", "SD_REF_SWITCH"}:
             optional_inputs["model"] = ("MODEL",)
+
+        # Keep LATENT sockets at the top of the left-hand input list. The public
+        # socket is named "latent"; the operation adapter retains legacy kwargs.
+        def order_inputs(inputs):
+            ordered = []
+            for index, (name, descriptor) in enumerate(inputs.items()):
+                public_name = "latent" if name == "samples" and descriptor[0] == "LATENT" else name
+                ordered.append((public_name, descriptor, index))
+            ordered.sort(key=lambda item: (0 if item[1][0] == "LATENT" else 1, item[2]))
+            return {name: descriptor for name, descriptor, _index in ordered}
+
+        required_inputs = order_inputs(required_inputs)
+        optional_inputs = order_inputs(optional_inputs)
+        optional_inputs["universal_input"] = (ANY_TYPE,)
         return {"required": required_inputs, "optional": optional_inputs}
 
-    def execute(self, **kwargs):
-        return execute_model_node(operation, family, **kwargs)
+    def execute(self, universal_input=None, **kwargs):
+        # Older operation implementations use the internal ComfyUI LATENT key
+        # "samples"; expose the clearer public socket name "latent".
+        if ("samples" in required or "samples" in optional) and "latent" in kwargs:
+            kwargs["samples"] = kwargs.pop("latent")
+        result = execute_model_node(operation, family, **kwargs)
+        if not isinstance(result, tuple):
+            raise TypeError(f"{node_id} operation must return a tuple of ComfyUI outputs.")
+        return (*result, universal_input)
 
     return type(node_id, (), {
         "__module__": __name__,
         "__doc__": f"{title}. Uses {_family_display(family)} architecture conventions.",
         "INPUT_TYPES": classmethod(input_types_method),
-        "RETURN_TYPES": return_types,
-        "RETURN_NAMES": return_names,
+        "RETURN_TYPES": return_types + (ANY_TYPE,),
+        "RETURN_NAMES": return_names + ("universal_output",),
         "FUNCTION": "execute",
         "CATEGORY": f"Flash/Models/{_family_display(family)}",
         "DESCRIPTION": f"{title}. Model-specific workflow node; uses the matching native ComfyUI latent, conditioning or scheduler conventions.",
@@ -174,6 +197,43 @@ def _family_display(family: str) -> str:
         "sd": "SDXL / SD3.5",
         "cosmos": "Cosmos / CogVideoX / Mochi",
     }[family]
+
+
+def _validate_model_node_port_schemas() -> None:
+    """Fail fast when any model node declares malformed ComfyUI ports."""
+    for family, node_id, _title, schema_name, _operation in NODE_SPECS:
+        if schema_name not in SCHEMAS:
+            raise RuntimeError(f"{node_id} ({family}) references unknown schema {schema_name!r}.")
+        required, return_types, return_names, optional = SCHEMAS[schema_name]
+        if set(required) & set(optional):
+            raise RuntimeError(f"{node_id} declares ports as both required and optional.")
+        for group_name, group in (("required", required), ("optional", optional)):
+            if not isinstance(group, dict):
+                raise RuntimeError(f"{node_id} {group_name} inputs must be a mapping.")
+            for input_name, descriptor in group.items():
+                if not isinstance(input_name, str) or not input_name:
+                    raise RuntimeError(f"{node_id} has an invalid {group_name} input name.")
+                if not isinstance(descriptor, tuple) or not descriptor:
+                    raise RuntimeError(f"{node_id}.{input_name} must use a non-empty descriptor tuple.")
+                socket_type = descriptor[0]
+                if isinstance(socket_type, list):
+                    if not socket_type or any(not isinstance(choice, str) or not choice for choice in socket_type):
+                        raise RuntimeError(f"{node_id}.{input_name} has invalid combo choices.")
+                elif not isinstance(socket_type, str) or not socket_type:
+                    raise RuntimeError(f"{node_id}.{input_name} has an invalid socket type.")
+                if len(descriptor) > 1 and not isinstance(descriptor[1], dict):
+                    raise RuntimeError(f"{node_id}.{input_name} options must be a mapping.")
+        if not isinstance(return_types, tuple) or not return_types:
+            raise RuntimeError(f"{node_id} must declare at least one output socket.")
+        if not isinstance(return_names, tuple) or len(return_types) != len(return_names):
+            raise RuntimeError(f"{node_id} output types and names must have identical arity.")
+        if any(not isinstance(value, str) or not value for value in return_types + ("*",)):
+            raise RuntimeError(f"{node_id} contains an invalid output socket type.")
+        if any(not isinstance(value, str) or not value for value in return_names):
+            raise RuntimeError(f"{node_id} contains an invalid output socket name.")
+
+
+_validate_model_node_port_schemas()
 
 
 NODE_CLASS_MAPPINGS = {spec[1]: _make_node(spec) for spec in NODE_SPECS}
