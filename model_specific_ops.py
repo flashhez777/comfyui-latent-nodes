@@ -227,15 +227,38 @@ NATIVE_EMPTY_LATENT_VARIANTS = {
 
 def _native_empty_latent_variant_family(model: Any) -> str | None:
     names = _class_names(model)
-    if not names or any("mingimage" in name for name in names):
-        # MingImage's 3D image latent requires its own temporal semantics; it
-        # must not be mistaken for a conventional 2D Z-Image latent.
+    if not names:
+        return None
+
+    # These formats are multimodal/audio or structured-3D payloads, not normal
+    # image/video diffusion tensors. Keep them on their dedicated native nodes.
+    excluded = (
+        "minimaxh3", "aceaudio", "acemusicflash", "yue2", "minimaxmusic3",
+        "trellis2", "direct3d", "triposplat", "hunyuan3d",
+        "qwenimage", "anima", "krea2", "joyimage", "mingimage",
+    )
+    if any(token in name for token in excluded for name in names):
         return None
     if any("kandinsky5image" in name for name in names):
         return "flux"
+
     for family, aliases in NATIVE_EMPTY_LATENT_VARIANTS.items():
         if any(alias in name for alias in aliases for name in names):
             return family
+
+    native = _native_latent_metadata(model)
+    if native is None:
+        return None
+    format_name = native["format_name"].lower()
+    if any(token in format_name for token in ("minimaxh3", "aceaudio", "acemusicflash", "yue2", "minimaxmusic3", "trellis", "direct3d", "triposplat", "hunyuan3d")):
+        return None
+    if native["dimensions"] == 2:
+        # Shape-only creation is safe for conventional native 2D image latents:
+        # exact channels and compression are taken from the loaded model.
+        return "flux"
+    if native["dimensions"] == 3:
+        # Shape-only creation is safe for conventional native 3D video latents.
+        return "wan"
     return None
 
 
