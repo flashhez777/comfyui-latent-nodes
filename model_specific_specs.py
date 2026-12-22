@@ -1,0 +1,159 @@
+"""Declarative registrations for the 200 architecture-specific Flash model nodes."""
+
+from __future__ import annotations
+
+import copy
+
+if __package__:
+    from .model_specific_ops import SCHEMAS, execute_model_node
+else:  # pragma: no cover
+    from model_specific_ops import SCHEMAS, execute_model_node
+
+
+# Family key, stable ComfyUI node ID, display name, schema, operation.
+NODE_SPECS: list[tuple[str, str, str, str, str]] = []
+
+
+def _family(family: str, prefix: str, display: str, profile_rows: list[tuple[str, str, str, str]]) -> None:
+    common = [
+        ("ModelCheck", f"Flash{prefix}ModelCheck", f"Flash {display} Model Check", "MODEL_CHECK", "model_check"),
+        ("ModelProfile", f"Flash{prefix}ModelProfile", f"Flash {display} Model Profile", "MODEL_PROFILE", "model_profile"),
+        ("ResolutionPlanner", f"Flash{prefix}ResolutionPlanner", f"Flash {display} Resolution Planner", "SIZE", "resolution_plan"),
+        ("FrameGrid", f"Flash{prefix}FrameGrid", f"Flash {display} Frame Grid", "FRAME", "frame_grid"),
+        ("TokenBudget", f"Flash{prefix}TokenBudget", f"Flash {display} Token Budget", "TOKEN", "token_budget"),
+        ("MemoryPlanner", f"Flash{prefix}MemoryPlanner", f"Flash {display} Memory Planner", "MEMORY", "memory_plan"),
+        ("PromptStyler", f"Flash{prefix}PromptStyler", f"Flash {display} Prompt Styler", "PROMPT", "prompt_style"),
+        ("NegativePrompt", f"Flash{prefix}NegativePrompt", f"Flash {display} Negative Prompt", "NEGATIVE", "negative_prompt"),
+        ("TextEncode", f"Flash{prefix}TextEncode", f"Flash {display} Text Encode", "ENCODE", "text_encode"),
+        ("DualTextEncode", f"Flash{prefix}DualTextEncode", f"Flash {display} Dual Text Encode", "DUAL_ENCODE", "dual_text_encode"),
+        ("SamplingPreset", f"Flash{prefix}SamplingPreset", f"Flash {display} Sampling Preset", "SAMPLING", "sampling_preset"),
+        ("Guidance", f"Flash{prefix}Guidance", f"Flash {display} Guidance", "GUIDANCE", "guidance"),
+        ("ConditioningStrength", f"Flash{prefix}ConditioningStrength", f"Flash {display} Conditioning Strength", "STRENGTH", "conditioning_strength"),
+        ("ReferenceResize", f"Flash{prefix}ReferenceResize", f"Flash {display} Reference Resize", "REFERENCE_RESIZE", "reference_resize"),
+        ("ReferenceEncode", f"Flash{prefix}ReferenceEncode", f"Flash {display} Reference Encode", "REFERENCE_ENCODE", "reference_encode"),
+        ("ImageTaskCondition", f"Flash{prefix}ImageTaskCondition", f"Flash {display} Image Task Conditioning", "IMAGE_EDIT_ENCODE", "image_edit_encode"),
+        ("EmptyLatent", f"Flash{prefix}EmptyLatent", f"Flash {display} Empty Latent", "EMPTY_LATENT", "empty_latent"),
+        ("LatentInfo", f"Flash{prefix}LatentInfo", f"Flash {display} Latent Info", "LATENT_INFO", "latent_info"),
+        ("LatentWindow", f"Flash{prefix}LatentWindow", f"Flash {display} Latent Window", "LATENT_WINDOW", "latent_window"),
+        ("LatentNormalize", f"Flash{prefix}LatentNormalize", f"Flash {display} Latent Normalize", "LATENT_NORMALIZE", "latent_normalize"),
+    ]
+    for _, node_id, title, schema, operation in common:
+        NODE_SPECS.append((family, node_id, title, schema, operation))
+    for node_id, title, schema, operation in profile_rows:
+        NODE_SPECS.append((family, f"Flash{prefix}{node_id}", f"Flash {display} {title}", schema, operation))
+
+
+_family("minimax", "MiniMaxH3", "MiniMax H3", [
+    ("HAVPlanner", "H3 Audio-Video Latent Planner", "H3_AV_PLAN", "h3_av_plan"),
+    ("KeyframeTimeline", "H3 Keyframe Timeline", "H3_TIMELINE", "h3_timeline"),
+    ("AudioGuide", "H3 Audio Guide Injector", "H3_AUDIO_GUIDE", "h3_audio_guide"),
+    ("ActivationChunkPlanner", "H3 Activation Chunk Planner", "H3_CHUNK", "h3_chunk"),
+    ("Music3AudioPlanner", "MiniMax Music 3 Audio Latent Planner", "MUSIC3_AUDIO", "music3_audio"),
+])
+
+_family("wan", "Wan", "Wan", [
+    ("ImageToVideo", "Wan Image-to-Video Conditioner", "IMAGE_TO_VIDEO", "image_to_video"),
+    ("FunControl", "Wan Fun Control Conditioner", "WAN_CONTROL", "wan_control"),
+    ("VACEControl", "Wan VACE Control Conditioner", "WAN_VACE", "wan_vace"),
+    ("HighLowNoiseRouter", "Wan 2.2 High/Low Noise Router", "MODEL_ROUTER", "model_router"),
+    ("CameraMotionPlanner", "Wan Camera Motion Planner", "CAMERA_PLAN", "camera_plan"),
+])
+
+_family("flux", "Flux", "FLUX", [
+    ("ReferenceMethod", "FLUX Reference Latent Method", "FLUX_REF_METHOD", "flux_reference_method"),
+    ("ResolutionScheduler", "FLUX.2 Resolution Scheduler", "FLUX2_SIGMAS", "flux2_sigmas"),
+    ("KontextImageScale", "FLUX Kontext Image Scale", "FLUX_KONTEXT", "flux_kontext"),
+    ("LayoutPrompt", "FLUX.3 Layout Prompt Builder", "FLUX_LAYOUT", "flux_layout"),
+    ("DisableGuidance", "FLUX Disable Guidance", "NO_GUIDANCE", "no_guidance"),
+])
+
+_family("qwen", "Qwen", "Qwen Image", [
+    ("Reference1MP", "Qwen 1MP Reference Preprocessor", "QWEN_1MP", "qwen_1mp"),
+    ("MultiReferenceEncode", "Qwen Multi-Reference Encoder", "QWEN_MULTI_REF", "qwen_multi_ref"),
+    ("EditInstruction", "Qwen Image Edit Instruction", "QWEN_EDIT", "qwen_edit"),
+    ("VisionTokenBudget", "Qwen Vision Token Budget", "QWEN_VISION", "qwen_vision"),
+    ("LayeredImagePlan", "Qwen Layered Image Plan", "QWEN_LAYERED", "qwen_layered"),
+])
+
+_family("hunyuan", "Hunyuan", "Hunyuan", [
+    ("SuperResolutionPlanner", "Hunyuan Image Super-Resolution Planner", "HUNYUAN_SR", "hunyuan_sr"),
+    ("RefinerSwitch", "Hunyuan Base/Refiner Switch", "MODEL_SWITCH", "model_switch"),
+    ("Video15ImageToVideo", "Hunyuan Video 1.5 Image-to-Video", "HUNYUAN15_I2V", "hunyuan15_i2v"),
+    ("TemporalBudget", "Hunyuan Video Temporal Budget", "HUNYUAN_TEMPORAL", "hunyuan_temporal"),
+    ("PromptEncode", "Hunyuan Prompt Encoder", "HUNYUAN_ENCODE", "hunyuan_encode"),
+])
+
+_family("ltx", "LTX", "LTX", [
+    ("DurationPredictor", "LTX Duration and Frame Predictor", "LTX_DURATION", "ltx_duration"),
+    ("AudioLatentPlanner", "LTX Audio-Video Sync Planner", "LTX_AUDIO_PLAN", "ltx_audio_plan"),
+    ("AVLatentSplit", "LTX Nested AV Latent Split", "NESTED_SPLIT", "nested_split"),
+    ("GuideTimeline", "LTX Guide Timeline", "GUIDE_TIMELINE", "guide_timeline"),
+    ("SpatioTemporalPlanner", "LTX Spatiotemporal Memory Planner", "LTX_SPATIOTEMPORAL", "ltx_spatiotemporal"),
+])
+
+_family("sd", "SD", "Stable Diffusion", [
+    ("XLSizeConditioning", "SDXL Size Conditioning", "SDXL_SIZE", "sdxl_size"),
+    ("SD3TripleTextEncode", "SD3 Triple Text Encoder", "SD3_TRIPLE_ENCODE", "sd3_triple_encode"),
+    ("AreaConditionPlanner", "SD Area Conditioning Planner", "SD_AREA", "sd_area"),
+    ("RefinerSwitch", "SDXL Refiner Switch", "SD_REF_SWITCH", "sd_ref_switch"),
+    ("SkipLayerGuidancePlanner", "SD3 Skip-Layer Guidance Planner", "SD_SKIP_GUIDANCE", "sd_skip_guidance"),
+])
+
+_family("cosmos", "Cosmos", "Cosmos / CogVideoX / Mochi", [
+    ("Predict2FrameGrid", "Cosmos Predict 2 Frame Grid", "COSMOS_GRID", "cosmos_grid"),
+    ("MochiFrameGrid", "Mochi Frame Grid", "MOCHI_GRID", "mochi_grid"),
+    ("CogVideoXFrameGrid", "CogVideoX Frame Grid", "COG_GRID", "cog_grid"),
+    ("ImageToVideo", "Cosmos Start/End Frame Conditioner", "COSMOS_I2V", "cosmos_i2v"),
+    ("TemporalWindowPlanner", "Cosmos Temporal Window Planner", "COSMOS_WINDOW", "cosmos_window"),
+])
+
+
+def _make_node(spec: tuple[str, str, str, str, str]):
+    family, node_id, title, schema, operation = spec
+    required, return_types, return_names, optional = SCHEMAS[schema]
+
+    def input_types_method(cls):
+        required_inputs = copy.deepcopy(required)
+        optional_inputs = copy.deepcopy(optional)
+        if "model" not in required_inputs and "model" not in optional_inputs and schema not in {"MODEL_CHECK", "MODEL_PROFILE", "MODEL_ROUTER", "MODEL_SWITCH", "SD_REF_SWITCH"}:
+            optional_inputs["model"] = ("MODEL",)
+        return {"required": required_inputs, "optional": optional_inputs}
+
+    def execute(self, **kwargs):
+        return execute_model_node(operation, family, **kwargs)
+
+    return type(node_id, (), {
+        "__module__": __name__,
+        "__doc__": f"{title}. Uses {_family_display(family)} architecture conventions.",
+        "INPUT_TYPES": classmethod(input_types_method),
+        "RETURN_TYPES": return_types,
+        "RETURN_NAMES": return_names,
+        "FUNCTION": "execute",
+        "CATEGORY": f"Flash/Models/{_family_display(family)}",
+        "DESCRIPTION": f"{title}. Model-specific workflow node; uses the matching native ComfyUI latent, conditioning or scheduler conventions.",
+        "execute": execute,
+    })
+
+
+def _family_display(family: str) -> str:
+    return {
+        "minimax": "MiniMax",
+        "wan": "Wan 2.1 / 2.2",
+        "flux": "FLUX.1 / 2 / 3",
+        "qwen": "Qwen Image",
+        "hunyuan": "Hunyuan",
+        "ltx": "LTX Video / AV",
+        "sd": "SDXL / SD3.5",
+        "cosmos": "Cosmos / CogVideoX / Mochi",
+    }[family]
+
+
+NODE_CLASS_MAPPINGS = {spec[1]: _make_node(spec) for spec in NODE_SPECS}
+NODE_DISPLAY_NAME_MAPPINGS = {spec[1]: spec[2] for spec in NODE_SPECS}
+
+if len(NODE_SPECS) != 200 or len(NODE_CLASS_MAPPINGS) != 200 or len(NODE_DISPLAY_NAME_MAPPINGS) != 200:
+    raise RuntimeError(f"Expected 200 model-specific nodes, found specs={len(NODE_SPECS)} classes={len(NODE_CLASS_MAPPINGS)}.")
+
+# Import-time invariants make an accidental duplicate model node ID a startup error.
+if len(set(spec[1] for spec in NODE_SPECS)) != 200:
+    raise RuntimeError("Model-specific ComfyUI node IDs must all be unique.")
