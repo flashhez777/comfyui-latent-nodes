@@ -1,9 +1,22 @@
+import pytest
 import torch
 
 from model_nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS, NODE_SPECS
 
 
 class MiniMaxH3Model:
+    pass
+
+
+class MiniMaxH3Image:
+    pass
+
+
+class QwenImage:
+    pass
+
+
+class HunyuanImage21:
     pass
 
 
@@ -35,6 +48,27 @@ class CosmosPredict2:
     pass
 
 
+class NativeImageModel:
+    pass
+
+
+class NativeVideoModel:
+    pass
+
+
+class ModelConfigStub:
+    pass
+
+
+class NativeLatentFormat:
+    def __init__(self, channels, dimensions, spatial, temporal, name="NativeLatentFormat"):
+        self.latent_channels = channels
+        self.latent_dimensions = dimensions
+        self.spacial_downscale_ratio = spatial
+        self.temporal_downscale_ratio = temporal
+        self.format_name = name
+
+
 class ModelPatcherStub:
     def __init__(self, diffusion_model):
         self.diffusion_model = diffusion_model
@@ -43,6 +77,22 @@ class ModelPatcherStub:
     def get_model_object(self, name):
         assert name == "diffusion_model"
         return self.diffusion_model
+
+
+class NativeLatentPatcher(ModelPatcherStub):
+    def __init__(self, diffusion_model, model_config, latent_format):
+        super().__init__(diffusion_model)
+        self.model_config = model_config
+        self.latent_format = latent_format
+
+    def get_model_object(self, name):
+        if name == "latent_format":
+            return self.latent_format
+        if name == "model_config":
+            return self.model_config
+        if name == "diffusion_model":
+            return self.diffusion_model
+        raise AttributeError(name)
 
 
 def test_exactly_200_model_specific_nodes_are_registered():
@@ -363,3 +413,305 @@ def test_each_family_sets_its_native_canvas_temporal_grid_and_fps_defaults():
     wan_empty = NODE_CLASS_MAPPINGS["FlashWanEmptyLatent"].INPUT_TYPES()["required"]
     assert wan_empty["width"][1]["default"] == 832
     assert wan_empty["height"][1]["default"] == 480
+
+
+def test_minimax_h3_image_empty_latent_is_single_frame_video_not_nested_av():
+    latent = NODE_CLASS_MAPPINGS["FlashMiniMaxH3EmptyLatent"]().execute(
+        width=128, height=128, frames=1, batch_size=1,
+        model=ModelPatcherStub(MiniMaxH3Image()),
+    )[0]
+    assert isinstance(latent["samples"], torch.Tensor)
+    assert latent["samples"].shape == (1, 24, 1, 8, 8)
+    assert latent["type"] == "video"
+    assert latent["downscale_ratio_spacial"] == 16
+
+
+def test_minimax_h3_image_is_rejected_by_video_only_conditioning_nodes():
+    with pytest.raises(ValueError, match="image-only"):
+        NODE_CLASS_MAPPINGS["FlashMiniMaxH3ImageToVideo"]().execute(
+            model=ModelPatcherStub(MiniMaxH3Image())
+        )
+
+
+def test_qwen_image_v1_empty_latent_uses_native_16_channel_eightfold_grid():
+    latent = NODE_CLASS_MAPPINGS["FlashQwenEmptyLatent"]().execute(
+        width=1024, height=1024, frames=1, batch_size=1,
+        model=ModelPatcherStub(QwenImage()),
+    )[0]
+    assert latent["samples"].shape == (1, 16, 128, 128)
+    assert latent["type"] == "image"
+
+
+def test_hunyuan_image_21_empty_latent_uses_native_64_channel_32x_grid():
+    latent = NODE_CLASS_MAPPINGS["FlashHunyuanEmptyLatent"]().execute(
+        width=1024, height=1024, frames=1, batch_size=1,
+        model=ModelPatcherStub(HunyuanImage21()),
+    )[0]
+    assert latent["samples"].shape == (1, 64, 32, 32)
+    assert latent["type"] == "image"
+    assert latent["downscale_ratio_spacial"] == 32
+
+
+def test_hunyuan_image_21_is_rejected_by_video_only_conditioning_nodes():
+    with pytest.raises(ValueError, match="image-only"):
+        NODE_CLASS_MAPPINGS["FlashHunyuanVideo15ImageToVideo"]().execute(
+            model=ModelPatcherStub(HunyuanImage21())
+        )
+
+
+def test_wan22_empty_latent_uses_native_48_channel_sixteenth_scale():
+    latent = NODE_CLASS_MAPPINGS["FlashWanEmptyLatent"]().execute(
+        width=128, height=128, frames=5, batch_size=1,
+        model=ModelPatcherStub(WAN22()),
+    )[0]
+    assert latent["samples"].shape == (1, 48, 2, 8, 8)
+    assert latent["downscale_ratio_spacial"] == 16
+
+
+
+def test_model_input_is_only_exposed_by_operations_that_use_or_validate_it():
+    music_inputs = NODE_CLASS_MAPPINGS["FlashMiniMaxH3Music3AudioPlanner"].INPUT_TYPES()
+    assert "model" not in music_inputs["required"]
+    assert "model" not in music_inputs.get("optional", {})
+
+    prompt_inputs = NODE_CLASS_MAPPINGS["FlashWanPromptStyler"].INPUT_TYPES()
+    assert "model" not in prompt_inputs["required"]
+    assert "model" not in prompt_inputs.get("optional", {})
+
+    latent_inputs = NODE_CLASS_MAPPINGS["FlashWanEmptyLatent"].INPUT_TYPES()
+    assert "model" in latent_inputs.get("optional", {})
+
+    video_inputs = NODE_CLASS_MAPPINGS["FlashHunyuanVideo15ImageToVideo"].INPUT_TYPES()
+    assert "model" in video_inputs.get("optional", {})
+
+    for node_id in (
+        "FlashMiniMaxH3HAVPlanner",
+        "FlashMiniMaxH3KeyframeTimeline",
+        "FlashMiniMaxH3ActivationChunkPlanner",
+        "FlashCosmosPredict2FrameGrid",
+        "FlashCosmosMochiFrameGrid",
+        "FlashCosmosCogVideoXFrameGrid",
+    ):
+        inputs = NODE_CLASS_MAPPINGS[node_id].INPUT_TYPES()
+        assert "model" not in inputs["required"]
+        assert "model" not in inputs.get("optional", {})
+
+    assert "model" in NODE_CLASS_MAPPINGS["FlashMiniMaxH3ModelProfile"].INPUT_TYPES()["required"]
+
+
+
+def test_native_latent_format_metadata_drives_new_2d_image_model_empty_latents():
+    model = NativeLatentPatcher(
+        NativeImageModel(),
+        ModelConfigStub(),
+        NativeLatentFormat(128, 2, 16, 1, "Flux2"),
+    )
+    latent = NODE_CLASS_MAPPINGS["FlashFluxEmptyLatent"]().execute(
+        width=1024, height=1024, frames=1, batch_size=1, model=model,
+    )[0]
+    assert latent["samples"].shape == (1, 128, 64, 64)
+    assert latent["type"] == "image"
+    assert latent["downscale_ratio_spacial"] == 16
+
+
+def test_native_latent_format_metadata_drives_new_3d_video_model_empty_latents():
+    model = NativeLatentPatcher(
+        NativeVideoModel(),
+        ModelConfigStub(),
+        NativeLatentFormat(48, 3, 16, 4, "Wan22"),
+    )
+    latent = NODE_CLASS_MAPPINGS["FlashWanEmptyLatent"]().execute(
+        width=128, height=128, frames=5, batch_size=1, model=model,
+    )[0]
+    assert latent["samples"].shape == (1, 48, 2, 8, 8)
+    assert latent["type"] == "video"
+    assert latent["downscale_ratio_spacial"] == 16
+
+
+def test_native_audio_or_nested_av_latents_are_not_accepted_by_image_video_empty_nodes():
+    h3_model = NativeLatentPatcher(
+        MiniMaxH3Model(),
+        type("MiniMaxH3", (), {})(),
+        NativeLatentFormat(24, 3, 16, 4, "MiniMaxH3AV"),
+    )
+    with pytest.raises(ValueError, match="Expected a Wan"):
+        NODE_CLASS_MAPPINGS["FlashWanEmptyLatent"]().execute(
+            width=128, height=128, frames=5, batch_size=1, model=h3_model,
+        )
+
+    audio_model = NativeLatentPatcher(
+        type("AudioDiffusion", (), {})(),
+        type("AceMusicFlash", (), {})(),
+        NativeLatentFormat(128, 1, 1, 1920, "AceMusicFlash"),
+    )
+    with pytest.raises(ValueError, match="Expected a Wan"):
+        NODE_CLASS_MAPPINGS["FlashWanEmptyLatent"]().execute(
+            width=128, height=128, frames=5, batch_size=1, model=audio_model,
+        )
+
+
+
+class _NativeWanVAE:
+    def encode(self, frames):
+        count, height, width, _ = frames.shape
+        temporal = ((count - 1) // 4) + 1
+        return torch.zeros(
+            (1, 16, temporal, height // 8, width // 8),
+            dtype=frames.dtype,
+            device=frames.device,
+        )
+
+
+def test_wan_vace_matches_native_conditioning_contract_and_keeps_legacy_mask():
+    node_class = NODE_CLASS_MAPPINGS["FlashWanVACEControl"]
+    node = node_class()
+    positive = [[torch.zeros((1, 1, 8)), {}]]
+    negative = [[torch.zeros((1, 1, 8)), {}]]
+    result = getattr(node, node_class.FUNCTION)(
+        positive=positive,
+        negative=negative,
+        vae=_NativeWanVAE(),
+        width=128,
+        height=128,
+        frames=5,
+        batch_size=2,
+        strength=0.75,
+        control_video=torch.rand((5, 128, 128, 3)),
+        mask=torch.ones((5, 128, 128)),
+        reference_image=torch.rand((1, 128, 128, 3)),
+        universal_input="vace-passthrough",
+    )
+
+    pos, neg, latent, trim_latent, universal = result
+    assert latent["samples"].shape == (2, 16, 3, 16, 16)
+    assert latent["type"] == "video"
+    assert latent["downscale_ratio_spacial"] == 8
+    assert latent["downscale_ratio_temporal"] == 4
+    assert trim_latent == 1
+    assert universal == "vace-passthrough"
+
+    for conditioning in (pos, neg):
+        metadata = conditioning[0][1]
+        assert set(("vace_frames", "vace_mask", "vace_strength")) <= set(metadata)
+        assert metadata["vace_frames"][0].shape == (1, 32, 3, 16, 16)
+        assert metadata["vace_mask"][0].shape == (1, 64, 3, 16, 16)
+        assert metadata["vace_strength"] == [0.75]
+
+
+def test_wan_vace_exposes_current_and_legacy_mask_inputs_and_four_native_outputs():
+    node_class = NODE_CLASS_MAPPINGS["FlashWanVACEControl"]
+    inputs = node_class.INPUT_TYPES()
+    assert "control_masks" in inputs.get("optional", {})
+    assert "mask" in inputs.get("optional", {})
+    assert node_class.RETURN_TYPES[:4] == (
+        "CONDITIONING", "CONDITIONING", "LATENT", "INT"
+    )
+    assert node_class.RETURN_NAMES[:4] == (
+        "positive", "negative", "latent", "trim_latent"
+    )
+
+
+
+class _NativeWanControlVAE:
+    def __init__(self, latent_channels=16, spatial_compression=8):
+        self.latent_channels = latent_channels
+        self.spatial_compression = spatial_compression
+
+    def spacial_compression_encode(self):
+        return self.spatial_compression
+
+    def encode(self, frames):
+        count, height, width, _ = frames.shape
+        temporal = ((count - 1) // 4) + 1
+        value = float(frames.mean())
+        return torch.full(
+            (
+                1,
+                self.latent_channels,
+                temporal,
+                height // self.spatial_compression,
+                width // self.spatial_compression,
+            ),
+            value,
+            dtype=frames.dtype,
+            device=frames.device,
+        )
+
+
+def test_wan21_fun_control_matches_current_concat_latent_and_clip_vision_contract():
+    node_class = NODE_CLASS_MAPPINGS["FlashWanFunControl"]
+    result = getattr(node_class(), node_class.FUNCTION)(
+        positive=[[torch.zeros((1, 1, 8)), {}]],
+        negative=[[torch.zeros((1, 1, 8)), {}]],
+        vae=_NativeWanControlVAE(16, 8),
+        width=128,
+        height=128,
+        frames=5,
+        batch_size=2,
+        start_image=torch.ones((1, 128, 128, 3)),
+        control_video=torch.zeros((5, 128, 128, 3)),
+        clip_vision_output={"image_embeds": torch.ones((1, 8))},
+        model=ModelPatcherStub(type("WAN21", (), {})()),
+        universal_input="wan21-passthrough",
+    )
+    positive, negative, latent, universal = result
+    assert latent["samples"].shape == (2, 16, 2, 16, 16)
+    assert latent["type"] == "video"
+    metadata = positive[0][1]
+    concat = metadata["concat_latent_image"]
+    assert concat.shape == (1, 32, 2, 16, 16)
+    assert not torch.equal(concat[:, :16], concat[:, 16:])
+    assert metadata["clip_vision_output"]["image_embeds"].shape == (1, 8)
+    assert "concat_latent_image" in negative[0][1]
+    assert universal == "wan21-passthrough"
+
+
+def test_wan22_fun_control_uses_native_mask_index_and_reference_latents():
+    node_class = NODE_CLASS_MAPPINGS["FlashWanFunControl"]
+    result = getattr(node_class(), node_class.FUNCTION)(
+        positive=[
+            [torch.zeros((1, 1, 8)), {}],
+            [torch.ones((1, 1, 8)), {"reference_latents": [torch.full((1, 48, 1, 8, 8), 0.1)]}],
+        ],
+        negative=[
+            [torch.zeros((1, 1, 8)), {}],
+            [torch.ones((1, 1, 8)), {"reference_latents": [torch.full((1, 48, 1, 8, 8), 0.2)]}],
+        ],
+        vae=_NativeWanControlVAE(48, 16),
+        width=128,
+        height=128,
+        frames=5,
+        batch_size=1,
+        start_image=torch.ones((1, 128, 128, 3)),
+        control_video=torch.zeros((5, 128, 128, 3)),
+        ref_image=torch.full((1, 128, 128, 3), 0.25),
+        model=ModelPatcherStub(WAN22()),
+        universal_input="wan22-passthrough",
+    )
+    positive, negative, latent, universal = result
+    assert latent["samples"].shape == (1, 48, 2, 8, 8)
+    metadata = positive[0][1]
+    assert metadata["concat_latent_image"].shape == (1, 96, 2, 8, 8)
+    assert metadata["concat_mask"].shape == (1, 4, 2, 8, 8)
+    assert metadata["concat_mask_index"] == 48
+    assert len(metadata["reference_latents"]) == 1
+    assert metadata["reference_latents"][0].shape == (1, 48, 1, 8, 8)
+    assert len(positive[1][1]["reference_latents"]) == 2
+    assert torch.all(positive[1][1]["reference_latents"][0] == 0.1)
+    assert torch.all(positive[1][1]["reference_latents"][1] == metadata["reference_latents"][0])
+    assert len(negative[1][1]["reference_latents"]) == 2
+    assert torch.all(negative[1][1]["reference_latents"][0] == 0.2)
+    assert "concat_mask" in negative[0][1]
+    assert universal == "wan22-passthrough"
+
+
+
+def test_wan_fun_control_declares_variant_model_and_current_native_optional_inputs():
+    node_class = NODE_CLASS_MAPPINGS["FlashWanFunControl"]
+    inputs = node_class.INPUT_TYPES()
+    optional = inputs.get("optional", {})
+    assert "model" in optional
+    assert "clip_vision_output" in optional
+    assert "ref_image" in optional
+    assert "start_image" in optional
+    assert "control_video" in optional

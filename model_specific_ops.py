@@ -13,8 +13,8 @@ import torch.nn.functional as F
 
 MODEL_PROFILES: dict[str, dict[str, Any]] = {
     "minimax": {
-        "name": "MiniMax H3 / H3 Image / Music 3",
-        "aliases": ("MiniMaxH3", "MiniMaxH3Model", "MiniMaxH3Image", "MiniMaxMusic3"),
+        "name": "MiniMax H3 / H3 Image",
+        "aliases": ("MiniMaxH3", "MiniMaxH3Model", "MiniMaxH3Image"),
         "width": 1344, "height": 768, "width_multiple": 32, "height_multiple": 32,
         "frame_offset": 5, "frame_multiple": 17, "temporal_factor": 17,
         "spatial_token": 32, "latent_channels": 24, "spatial_compression": 16,
@@ -57,8 +57,8 @@ MODEL_PROFILES: dict[str, dict[str, Any]] = {
         "negative_default": "unrequested edits, lost identity, altered text, incorrect object count, inconsistent perspective, artifacts",
     },
     "hunyuan": {
-        "name": "Hunyuan Video / Hunyuan Video 1.5",
-        "aliases": ("HunyuanVideo", "HunyuanVideo15"),
+        "name": "Hunyuan Video / Hunyuan Video 1.5 / Hunyuan Image 2.1",
+        "aliases": ("HunyuanVideo", "HunyuanVideo15", "HunyuanImage21"),
         "width": 1280, "height": 720, "width_multiple": 16, "height_multiple": 16,
         "frame_offset": 1, "frame_multiple": 4, "temporal_factor": 4,
         "spatial_token": 16, "latent_channels": 16, "spatial_compression": 8,
@@ -130,9 +130,9 @@ SCHEMAS: dict[str, tuple[dict[str, tuple], tuple[str, ...], tuple[str, ...], dic
     "H3_TIMELINE": ({"frame_positions": ("STRING", {"default": "0, 30, 60", "multiline": False}), "frame_count": ("INT", {"default": 124, "min": 5, "max": 100000})}, ("STRING",), ("timeline_json",), {}),
     "H3_AUDIO_GUIDE": ({"conditioning": ("CONDITIONING",), "latent": ("LATENT",), "audio": ("AUDIO",), "audio_vae": ("VAE",), "frame_idx": ("INT", {"default": 0, "min": -99999, "max": 99999})}, ("CONDITIONING",), ("conditioning",), {}),
     "H3_CHUNK": ({"free_vram_mb": ("INT", {"default": 8192, "min": 0, "max": 1048576}), "reserve_mb": ("INT", {"default": 1024, "min": 0, "max": 262144}), "preferred_rows": ("INT", {"default": 2048, "min": 256, "max": 65536, "step": 256})}, ("INT", "STRING"), ("chunk_rows", "report"), {}),
-    "MUSIC3_AUDIO": ({"seconds": ("FLOAT", {"default": 30.0, "min": 0.04, "max": 240.0, "step": 0.04}), "batch_size": ("INT", {"default": 1, "min": 1, "max": 128})}, ("LATENT", "FLOAT", "STRING"), ("latent", "duration_seconds", "report"), {}),
-    "WAN_CONTROL": ({"positive": ("CONDITIONING",), "negative": ("CONDITIONING",), "vae": ("VAE",), "width": ("INT", {"default": 832, "min": 16, "max": 8192}), "height": ("INT", {"default": 480, "min": 16, "max": 8192}), "frames": ("INT", {"default": 81, "min": 1, "max": 100000}), "batch_size": ("INT", {"default": 1, "min": 1, "max": 128})}, ("CONDITIONING", "CONDITIONING", "LATENT"), ("positive", "negative", "latent"), {"start_image": ("IMAGE",), "control_video": ("IMAGE",)}),
-    "WAN_VACE": ({"positive": ("CONDITIONING",), "negative": ("CONDITIONING",), "vae": ("VAE",), "control_video": ("IMAGE",), "mask": ("MASK",), "width": ("INT", {"default": 832, "min": 16, "max": 8192}), "height": ("INT", {"default": 480, "min": 16, "max": 8192}), "frames": ("INT", {"default": 81, "min": 1, "max": 100000})}, ("CONDITIONING", "CONDITIONING", "LATENT"), ("positive", "negative", "latent"), {}),
+    "MUSIC3_AUDIO": ({"seconds": ("FLOAT", {"default": 30.0, "min": 0.04, "max": 360.0, "step": 0.04}), "batch_size": ("INT", {"default": 1, "min": 1, "max": 4096})}, ("LATENT", "FLOAT", "STRING"), ("latent", "duration_seconds", "report"), {}),
+    "WAN_CONTROL": ({"positive": ("CONDITIONING",), "negative": ("CONDITIONING",), "vae": ("VAE",), "width": ("INT", {"default": 832, "min": 16, "max": 8192}), "height": ("INT", {"default": 480, "min": 16, "max": 8192}), "frames": ("INT", {"default": 81, "min": 1, "max": 100000}), "batch_size": ("INT", {"default": 1, "min": 1, "max": 4096})}, ("CONDITIONING", "CONDITIONING", "LATENT"), ("positive", "negative", "latent"), {"start_image": ("IMAGE",), "control_video": ("IMAGE",), "clip_vision_output": ("CLIP_VISION_OUTPUT",), "ref_image": ("IMAGE",)}),
+    "WAN_VACE": ({"positive": ("CONDITIONING",), "negative": ("CONDITIONING",), "vae": ("VAE",), "width": ("INT", {"default": 832, "min": 16, "max": 8192}), "height": ("INT", {"default": 480, "min": 16, "max": 8192}), "frames": ("INT", {"default": 81, "min": 1, "max": 100000}), "batch_size": ("INT", {"default": 1, "min": 1, "max": 4096}), "strength": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1000.0, "step": 0.01})}, ("CONDITIONING", "CONDITIONING", "LATENT", "INT"), ("positive", "negative", "latent", "trim_latent"), {"control_video": ("IMAGE",), "control_masks": ("MASK",), "mask": ("MASK",), "reference_image": ("IMAGE",)}),
     "MODEL_ROUTER": ({"model_high": ("MODEL",), "model_low": ("MODEL",), "stage": (["high_noise", "low_noise"],)}, ("MODEL", "STRING"), ("model", "report"), {}),
     "CAMERA_PLAN": ({"frames": ("INT", {"default": 81, "min": 1, "max": 100000}), "pan_x": ("FLOAT", {"default": 0.0, "min": -1.0, "max": 1.0}), "pan_y": ("FLOAT", {"default": 0.0, "min": -1.0, "max": 1.0}), "zoom": ("FLOAT", {"default": 1.0, "min": 0.1, "max": 5.0}), "rotation": ("FLOAT", {"default": 0.0, "min": -180.0, "max": 180.0})}, ("STRING",), ("camera_curve_json",), {}),
     "INTERPOLATION_PLAN": ({"frames": ("INT", {"default": 81, "min": 1, "max": 100000}), "factor": ("INT", {"default": 2, "min": 2, "max": 8})}, ("INT", "STRING"), ("output_frames", "report"), {}),
@@ -175,18 +175,23 @@ def _model_objects(model: Any) -> list[Any]:
         objects.append(model)
         getter = getattr(model, "get_model_object", None)
         if callable(getter):
-            try:
-                obj = getter("diffusion_model")
-                if obj is not None:
-                    objects.append(obj)
-            except Exception:
-                pass
+            for object_name in ("diffusion_model", "model_config"):
+                try:
+                    obj = getter(object_name)
+                    if obj is not None:
+                        objects.append(obj)
+                except Exception:
+                    pass
         inner = getattr(model, "model", None)
         if inner is not None:
             objects.append(inner)
-            diffusion = getattr(inner, "diffusion_model", None)
-            if diffusion is not None:
-                objects.append(diffusion)
+            for attribute in ("diffusion_model", "model_config"):
+                obj = getattr(inner, attribute, None)
+                if obj is not None:
+                    objects.append(obj)
+        config = getattr(model, "model_config", None)
+        if config is not None:
+            objects.append(config)
     return objects
 
 
@@ -209,12 +214,185 @@ def model_matches_family(model: Any, family: str) -> bool:
     return any(alias in name for alias in aliases for name in names)
 
 
-def _assert_model_if_connected(model: Any, family: str) -> None:
-    if model is not None and not model_matches_family(model, family):
+NATIVE_EMPTY_LATENT_VARIANTS = {
+    # These current native ComfyUI models have conventional 2D image latents
+    # compatible with the FLUX-family Empty Latent operation. They are only
+    # accepted on that operation; they are not treated as FLUX samplers/models.
+    "flux": (
+        "zimage", "pixelditt2i", "pid", "hidreamo1", "sensenovau15",
+        "chroma", "omnigen2", "boogu", "ideogram4", "mossimage",
+        "fibo2", "mageflow", "kandinsky5image", "longcatimage", "ernieimage",
+    ),
+    # These use ordinary 3D video latents and expose their native format in
+    # ComfyUI's ModelPatcher latent_format object.
+    "wan": ("pan2", "seedvr2"),
+    "hunyuan": ("kandinsky5",),
+}
+
+
+def _native_empty_latent_variant_family(model: Any) -> str | None:
+    names = _class_names(model)
+    if not names:
+        return None
+
+    # These formats are multimodal/audio or structured-3D payloads, not normal
+    # image/video diffusion tensors. Keep them on their dedicated native nodes.
+    excluded = (
+        "minimaxh3", "aceaudio", "acemusicflash", "yue2", "minimaxmusic3",
+        "trellis2", "direct3d", "triposplat", "hunyuan3d",
+        "qwenimage", "anima", "krea2", "joyimage", "mingimage",
+    )
+    if any(token in name for token in excluded for name in names):
+        return None
+    if any("kandinsky5image" in name for name in names):
+        return "flux"
+
+    for family, aliases in NATIVE_EMPTY_LATENT_VARIANTS.items():
+        if any(alias in name for alias in aliases for name in names):
+            return family
+
+    native = _native_latent_metadata(model)
+    if native is None:
+        return None
+    format_name = native["format_name"].lower()
+    if any(token in format_name for token in ("minimaxh3", "aceaudio", "acemusicflash", "yue2", "minimaxmusic3", "trellis", "direct3d", "triposplat", "hunyuan3d")):
+        return None
+    if native["dimensions"] == 2:
+        # Shape-only creation is safe for conventional native 2D image latents:
+        # exact channels and compression are taken from the loaded model.
+        return "flux"
+    if native["dimensions"] == 3:
+        # Shape-only creation is safe for conventional native 3D video latents.
+        return "wan"
+    return None
+
+
+def _native_latent_metadata(model: Any) -> dict[str, Any] | None:
+    """Read the actual native ComfyUI latent_format contract when available."""
+    if model is None:
+        return None
+    candidates = []
+    getter = getattr(model, "get_model_object", None)
+    if callable(getter):
+        try:
+            candidates.append(getter("latent_format"))
+        except Exception:
+            pass
+    for obj in _model_objects(model):
+        latent_format = getattr(obj, "latent_format", None)
+        if latent_format is not None:
+            candidates.append(latent_format)
+    for latent_format in candidates:
+        try:
+            channels = int(getattr(latent_format, "latent_channels"))
+            dimensions = int(getattr(latent_format, "latent_dimensions", 2))
+            spatial = int(getattr(latent_format, "spacial_downscale_ratio", 8))
+            temporal = int(getattr(latent_format, "temporal_downscale_ratio", 1))
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            continue
+        if channels > 0 and dimensions in (1, 2, 3) and spatial > 0 and temporal > 0:
+            return {
+                "channels": channels,
+                "dimensions": dimensions,
+                "spatial_compression": spatial,
+                "temporal_factor": temporal,
+                "format_name": getattr(
+                    latent_format,
+                    "format_name",
+                    getattr(latent_format, "__name__", type(latent_format).__name__),
+                ),
+            }
+    return None
+
+
+def _profile_for_model(family: str, model: Any = None) -> dict[str, Any]:
+    """Resolve the current model's native geometry, retaining safe family defaults."""
+    profile = dict(MODEL_PROFILES[family])
+    names = _class_names(model) if model is not None else set()
+
+    if family == "minimax" and any("minimaxh3image" in name for name in names):
+        profile.update({
+            "name": "MiniMax H3 Image",
+            "width": 1344, "height": 768,
+            "width_multiple": 32, "height_multiple": 32,
+            "frame_offset": 1, "frame_multiple": 1, "temporal_factor": 1,
+            "spatial_token": 32, "latent_channels": 24, "spatial_compression": 16,
+            "fps": 1, "steps": 1,
+            "prompt_guide": "Describe one still image: subject, composition, visual hierarchy, lighting, materials, palette and exact details to preserve.",
+            "negative_default": "unrequested text, identity drift, malformed anatomy, duplicate objects, distorted perspective, artifacts",
+        })
+    elif family == "hunyuan" and any("hunyuanimage21" in name for name in names):
+        profile.update({
+            "name": "Hunyuan Image 2.1",
+            "width": 2048, "height": 2048,
+            "width_multiple": 32, "height_multiple": 32,
+            "frame_offset": 1, "frame_multiple": 1, "temporal_factor": 1,
+            "spatial_token": 32, "latent_channels": 64, "spatial_compression": 32,
+            "fps": 1,
+        })
+    elif family == "hunyuan" and any("hunyuanvideo15" in name for name in names):
+        profile.update({"latent_channels": 32, "spatial_compression": 16})
+    elif family == "qwen":
+        if any("qwenimage21" in name for name in names):
+            profile.update({"latent_channels": 64, "spatial_compression": 16})
+        elif any("qwenimage" in name for name in names):
+            profile.update({"latent_channels": 16, "spatial_compression": 8})
+    elif family == "wan" and any("wan22" in name for name in names):
+        profile.update({"latent_channels": 48, "spatial_compression": 16})
+    elif family == "flux" and any("flux2" in name or "flux3" in name or "ideogram4" in name or "mossimage" in name or "fibo2" in name or "mageflow" in name or "ernieimage" in name for name in names):
+        profile.update({"latent_channels": 128, "spatial_compression": 16})
+    elif family == "flux" and any("zimagepixelspace" in name or "pixelditt2i" in name or "hidreamo1" in name or "sensenovau15" in name or "chromaradiance" in name or "pid" in name for name in names):
+        profile.update({"latent_channels": 3, "spatial_compression": 1})
+    elif family == "flux" and any(alias in name for alias in ("zimage", "chroma", "omnigen2", "boogu", "kandinsky5image", "longcatimage") for name in names):
+        profile.update({"latent_channels": 16, "spatial_compression": 8})
+    elif family == "wan" and any("pan2" in name for name in names):
+        profile.update({"name": "PAN 2", "latent_channels": 48, "spatial_compression": 16, "temporal_factor": 4, "frame_offset": 1, "frame_multiple": 4})
+    elif family == "wan" and any("seedvr2" in name for name in names):
+        profile.update({"name": "SeedVR2", "latent_channels": 16, "spatial_compression": 8, "temporal_factor": 1, "frame_offset": 1, "frame_multiple": 1})
+    elif family == "hunyuan" and any("kandinsky5" in name for name in names):
+        profile.update({"name": "Kandinsky 5 Video", "latent_channels": 16, "spatial_compression": 8, "temporal_factor": 4, "frame_offset": 1, "frame_multiple": 4})
+
+    native = _native_latent_metadata(model)
+    if native is not None:
+        # Qwen Image reuses the Wan21 format class despite producing a 2D
+        # image latent; keep its explicit native model-class override above.
+        if family in {"flux", "sd"} and native["dimensions"] == 2:
+            profile.update({
+                "latent_channels": native["channels"],
+                "spatial_compression": native["spatial_compression"],
+                "temporal_factor": 1,
+                "frame_offset": 1,
+                "frame_multiple": 1,
+            })
+        elif family in {"wan", "hunyuan", "ltx", "cosmos"} and native["dimensions"] == 3:
+            profile.update({
+                "latent_channels": native["channels"],
+                "spatial_compression": native["spatial_compression"],
+                "temporal_factor": native["temporal_factor"],
+                "frame_offset": 1,
+                "frame_multiple": max(1, native["temporal_factor"]),
+            })
+    return profile
+
+
+def _assert_model_if_connected(model: Any, family: str, operation: str | None = None) -> None:
+    if model is None:
+        return
+    native_variant_family = _native_empty_latent_variant_family(model)
+    if not model_matches_family(model, family) and not (
+        operation == "empty_latent" and native_variant_family == family
+    ):
         profile = MODEL_PROFILES[family]["name"]
         names = ", ".join(sorted(n.rsplit(".", 1)[-1] for n in _class_names(model))) or type(model).__name__
         raise ValueError(f"Expected a {profile} MODEL, but received: {names}")
 
+    names = _class_names(model)
+    if family == "minimax" and any("minimaxh3image" in name for name in names):
+        if operation in {"h3_image_to_video", "h3_av_plan", "h3_timeline", "h3_audio_guide", "h3_chunk", "image_to_video", "latent_window"}:
+            raise ValueError("MiniMax H3 Image is image-only; connect a MiniMax H3 video model to this video operation.")
+    if family == "hunyuan" and any("hunyuanimage21" in name for name in names):
+        if operation in {"image_to_video", "hunyuan15_i2v", "hunyuan_temporal", "frame_grid", "latent_window"}:
+            raise ValueError("Hunyuan Image 2.1 is image-only; connect a Hunyuan Video model to this video operation.")
 
 def _intermediate_device():
     try:
@@ -233,6 +411,24 @@ def _copy_conditioning(conditioning: Any, values: dict[str, Any]) -> list:
             raise ValueError("Each CONDITIONING entry must contain an embedding tensor.")
         metadata = dict(item[1]) if len(item) > 1 and isinstance(item[1], dict) else {}
         metadata.update(values)
+        output.append([item[0], metadata])
+    return output
+
+
+def _append_conditioning(conditioning: Any, values: dict[str, list[Any]]) -> list:
+    """Append per-item conditioning metadata without sharing lists across entries."""
+    if not isinstance(conditioning, (list, tuple)):
+        raise TypeError("CONDITIONING must be a list of [embedding, metadata] entries.")
+    output = []
+    for item in conditioning:
+        if not isinstance(item, (list, tuple)) or not item or not isinstance(item[0], torch.Tensor):
+            raise ValueError("Each CONDITIONING entry must contain an embedding tensor.")
+        metadata = dict(item[1]) if len(item) > 1 and isinstance(item[1], dict) else {}
+        for key, additions in values.items():
+            existing = metadata.get(key, [])
+            if not isinstance(existing, list):
+                existing = [existing]
+            metadata[key] = existing + list(additions)
         output.append([item[0], metadata])
     return output
 
@@ -341,39 +537,58 @@ def _spatial_compression(vae: Any, profile: dict[str, Any]) -> int:
 
 
 def _video_latent_shape(family: str, width: int, height: int, frames: int, batch_size: int, vae: Any = None, model: Any = None):
-    profile = MODEL_PROFILES[family]
+    profile = _profile_for_model(family, model)
     effective_profile = profile
     names = _class_names(model) if model is not None else set()
     if family == "cosmos":
         if any("mochi" in name for name in names):
-            effective_profile = dict(profile, frame_multiple=6)
+            effective_profile = dict(profile, frame_multiple=6, temporal_factor=6)
         elif any("cogvideox" in name or "cosmospredict2" in name for name in names):
-            effective_profile = dict(profile, frame_multiple=4)
+            effective_profile = dict(profile, frame_multiple=4, temporal_factor=4)
+
+    if family == "hunyuan" and any("hunyuanimage21" in name for name in names):
+        raise ValueError("Hunyuan Image 2.1 is image-only; use the Hunyuan image latent path.")
     aligned, temporal, _, _ = _frame_grid(frames, float(profile["fps"]), effective_profile)
-    channels = _latent_channels(vae, profile)
-    compression = _spatial_compression(vae, profile)
-    if family == "ltx":
-        # Native LTX-V latent layout: 128 channels, /32 spatial, /8 temporal.
-        channels, compression, temporal = 128, 32, ((aligned - 1) // 8) + 1
-    elif family == "hunyuan":
-        names = _class_names(model) if model is not None else set()
-        if any("hunyuanvideo15" in name for name in names):
-            channels, compression = 32, 16
-        else:
-            channels, compression = 16, 8
-    elif family == "wan":
-        temporal = ((aligned - 1) // 4) + 1
-    elif family == "cosmos":
-        names = _class_names(model) if model is not None else set()
-        if any("mochi" in name for name in names):
-            channels, compression, temporal = 12, 8, ((aligned - 1) // 6) + 1
-        elif any("cogvideox" in name or "cosmospredict2" in name for name in names):
-            channels, compression, temporal = 16, 8, ((aligned - 1) // 4) + 1
-        else:
-            channels, compression, temporal = 16, 8, ((aligned - 1) // 8) + 1
+
+    native = _native_latent_metadata(model)
+    if native is not None and native["dimensions"] == 3:
+        channels = native["channels"]
+        compression = native["spatial_compression"]
+        temporal = ((aligned - 1) // native["temporal_factor"]) + 1
+    else:
+        channels = _latent_channels(vae, profile)
+        compression = _spatial_compression(vae, profile)
+        if family == "ltx":
+            # Native LTX-V latent layout: 128 channels, /32 spatial, /8 temporal.
+            channels, compression, temporal = 128, 32, ((aligned - 1) // 8) + 1
+        elif family == "hunyuan":
+            if any("hunyuanvideo15" in name for name in names):
+                channels, compression = 32, 16
+            else:
+                channels, compression = 16, 8
+        elif family == "wan":
+            if any("wan22" in name for name in names) or any("pan2" in name for name in names):
+                channels, compression = 48, 16
+            elif any("seedvr2" in name for name in names):
+                channels, compression = 16, 8
+            temporal = ((aligned - 1) // int(profile["temporal_factor"])) + 1
+        elif family == "cosmos":
+            if any("mochi" in name for name in names):
+                channels, compression, temporal = 12, 8, ((aligned - 1) // 6) + 1
+            elif any("cogvideox" in name or "cosmospredict2" in name for name in names):
+                channels, compression, temporal = 16, 8, ((aligned - 1) // 4) + 1
+            else:
+                channels, compression, temporal = 16, 8, ((aligned - 1) // 8) + 1
+
     if family == "minimax":
         raise ValueError("MiniMax H3 uses a nested audio/video latent; use the H3 AV planner or H3 Image-to-Video node.")
-    return (int(batch_size), int(channels), int(temporal), max(1, height // compression), max(1, width // compression))
+    return (
+        int(batch_size),
+        int(channels),
+        int(temporal),
+        max(1, height // int(compression)),
+        max(1, width // int(compression)),
+    )
 
 
 def _build_video_latent(family: str, width: int, height: int, frames: int, batch_size: int, vae: Any = None, model: Any = None) -> dict[str, Any]:
@@ -383,70 +598,83 @@ def _build_video_latent(family: str, width: int, height: int, frames: int, batch
         raise ValueError("MiniMax H3 uses nested AV latents; use Flash MiniMax H3 AV Planner / Image to Video.")
     if family == "flux" or family == "qwen" or family == "sd":
         raise ValueError(f"{_family_name(family)} is an image model family; use frames=1 and its image latent node.")
+
+    profile = _profile_for_model(family, model)
     shape = _video_latent_shape(family, width, height, frames, batch_size, vae, model)
     latent = torch.zeros(shape, device=_intermediate_device(), dtype=torch.float32)
-    compression = _spatial_compression(vae, MODEL_PROFILES[family])
-    names = _class_names(model) if model is not None else set()
-    if family == "ltx":
-        compression = 32
-    elif family == "hunyuan" and any("hunyuanvideo15" in name for name in names):
-        compression = 16
-    elif family == "cosmos":
-        compression = 8
-    return {"samples": latent, "type": "video", "downscale_ratio_spacial": compression}
+    native = _native_latent_metadata(model)
+    compression = native["spatial_compression"] if native is not None and native["dimensions"] == 3 else _spatial_compression(vae, profile)
+    return {"samples": latent, "type": "video", "downscale_ratio_spacial": int(compression)}
 
 
 def _build_empty_latent(family: str, width: int, height: int, frames: int, batch_size: int, vae: Any = None, model: Any = None) -> dict[str, Any]:
     if not 1 <= int(batch_size) <= 128:
         raise ValueError("batch_size must be between 1 and 128.")
-    profile = MODEL_PROFILES[family]
+    profile = _profile_for_model(family, model)
     width, height = _align_resolution(width, height, profile)
+    names = _class_names(model) if model is not None else set()
+    native = _native_latent_metadata(model)
+
     if family == "minimax":
-        if not 1 <= int(batch_size) <= 128:
-            raise ValueError("batch_size must be between 1 and 128.")
-        # Match ComfyUI's native MiniMax H3 nested (video + audio) representation.
+        if any("minimaxh3image" in name for name in names):
+            if int(batch_size) != 1:
+                raise ValueError("MiniMax H3 Image currently requires batch_size=1.")
+            # Native H3 Image uses the H3 video latent format with one temporal slice,
+            # but has no audio stream and must not receive the H3 NestedTensor AV pair.
+            samples = torch.zeros((1, 24, 1, height // 16, width // 16), device=_intermediate_device())
+            return {"samples": samples, "type": "video", "downscale_ratio_spacial": 16, "downscale_ratio_temporal": 4}
+        if int(batch_size) != 1:
+            raise ValueError("MiniMax H3 native AV latent currently requires batch_size=1.")
         from comfy.nested_tensor import NestedTensor
         aligned, video_t, _, _ = _frame_grid(frames, 24.0, profile)
         audio_t = round(aligned / 24.0 * 40.0)
         video = torch.zeros((batch_size, 24, video_t, height // 16, width // 16), device=_intermediate_device())
         audio = torch.zeros((batch_size, 32, 2, audio_t), device=_intermediate_device())
         return {"samples": NestedTensor((video, audio))}
+
+    if family == "hunyuan" and any("hunyuanimage21" in name for name in names):
+        samples = torch.zeros((batch_size, 64, height // 32, width // 32), device=_intermediate_device())
+        return {"samples": samples, "type": "image", "downscale_ratio_spacial": 32}
+
     if family == "flux":
-        # FLUX.2 / FLUX.3 use a different latent grid from FLUX.1.
-        model_names = _class_names(model) if model is not None else set()
-        is_flux2 = any("flux2" in name or "flux3" in name for name in model_names)
-        if is_flux2:
-            channels, compression = 128, 16
+        if native is not None and native["dimensions"] == 2:
+            channels, compression = native["channels"], native["spatial_compression"]
+        elif model is not None:
+            channels, compression = int(profile["latent_channels"]), int(profile["spatial_compression"])
         elif vae is not None:
             channels, compression = _latent_channels(vae, profile), _spatial_compression(vae, profile)
         else:
-            channels, compression = 16, 8
+            channels, compression = int(profile["latent_channels"]), int(profile["spatial_compression"])
         shape = (batch_size, channels, height // compression, width // compression)
     elif family == "qwen":
         channels = _latent_channels(vae, profile)
         compression = _spatial_compression(vae, profile)
         shape = (batch_size, channels, height // compression, width // compression)
     elif family == "sd":
-        model_names = _class_names(model) if model is not None else set()
-        channels = _latent_channels(vae, profile) if vae is not None else (16 if any("sd3" in name for name in model_names) else 4)
-        compression = _spatial_compression(vae, profile)
+        if native is not None and native["dimensions"] == 2:
+            channels, compression = native["channels"], native["spatial_compression"]
+        else:
+            channels = _latent_channels(vae, profile) if vae is not None else int(profile["latent_channels"])
+            compression = _spatial_compression(vae, profile)
         shape = (batch_size, channels, height // compression, width // compression)
     else:
         shape = _video_latent_shape(family, width, height, frames, batch_size, vae, model)
+
     latent = torch.zeros(shape, device=_intermediate_device(), dtype=torch.float32)
     result = {"samples": latent, "type": "image" if len(shape) == 4 else "video"}
     if len(shape) == 5:
-        compression = _spatial_compression(vae, profile)
-        names = _class_names(model) if model is not None else set()
-        if family == "ltx":
-            compression = 32
-        elif family == "hunyuan" and any("hunyuanvideo15" in name for name in names):
-            compression = 16
-        elif family == "cosmos":
-            compression = 8
-        result["downscale_ratio_spacial"] = compression
+        result["downscale_ratio_spacial"] = (
+            native["spatial_compression"]
+            if native is not None and native["dimensions"] == 3
+            else int(profile["spatial_compression"])
+        )
+    elif family in {"flux", "sd", "qwen"}:
+        result["downscale_ratio_spacial"] = (
+            native["spatial_compression"]
+            if native is not None and native["dimensions"] == 2 and family != "qwen"
+            else int(profile["spatial_compression"])
+        )
     return result
-
 
 def _set_reference_conditioning(conditioning: Any, family: str, latent: torch.Tensor) -> list:
     if family == "minimax":
@@ -583,9 +811,9 @@ def _flux2_sigmas(steps: int, width: int, height: int) -> torch.Tensor:
 
 
 def execute_model_node(operation: str, family: str, **kw):
-    profile = MODEL_PROFILES[family]
+    profile = _profile_for_model(family, kw.get("model"))
     if "model" in kw and operation != "model_check":
-        _assert_model_if_connected(kw["model"], family)
+        _assert_model_if_connected(kw["model"], family, operation)
 
     if operation == "model_check":
         model = kw["model"]
@@ -595,10 +823,10 @@ def execute_model_node(operation: str, family: str, **kw):
     if operation == "model_profile":
         model = kw["model"]
         classes = ", ".join(sorted(n.rsplit(".", 1)[-1] for n in _class_names(model))) or type(model).__name__
-        return (f"Architecture: {_family_name(family)}\nDetected model classes: {classes}\nCanvas alignment: {profile['width_multiple']}x{profile['height_multiple']}\nTemporal grid: {profile['frame_multiple']}k+{profile['frame_offset']}\nDefault: {profile['width']}x{profile['height']} @ {profile['fps']} fps\nSuggested sampler: {profile['sampler']} / {profile['scheduler']}\nSuggested steps={profile['steps']}, CFG={profile['cfg']}, guidance={profile['guidance']}\nProfile values are starting points, not universal quality guarantees.",)
+        return (f"Architecture: {profile['name']}\nDetected model classes: {classes}\nCanvas alignment: {profile['width_multiple']}x{profile['height_multiple']}\nTemporal grid: {profile['frame_multiple']}k+{profile['frame_offset']}\nDefault: {profile['width']}x{profile['height']} @ {profile['fps']} fps\nSuggested sampler: {profile['sampler']} / {profile['scheduler']}\nSuggested steps={profile['steps']}, CFG={profile['cfg']}, guidance={profile['guidance']}\nProfile values are starting points, not universal quality guarantees.",)
     if operation == "resolution_plan":
         w, h = _align_resolution(kw["width"], kw["height"], profile)
-        return (w, h, f"{_family_name(family)} canvas aligned to {profile['width_multiple']}x{profile['height_multiple']}: {w}x{h}.")
+        return (w, h, f"{profile['name']} canvas aligned to {profile['width_multiple']}x{profile['height_multiple']}: {w}x{h}.")
     if operation == "frame_grid":
         frame_profile = profile
         if family == "cosmos" and kw.get("model") is not None:
@@ -820,70 +1048,285 @@ def execute_model_node(operation: str, family: str, **kw):
         return (rows, f"MiniMax H3 activation chunk: {rows} rows; estimated free VRAM={free} MiB; reserve={reserve} MiB. This sets a processing chunk recommendation, not a total VRAM cap.")
     if operation == "music3_audio":
         seconds, batch = float(kw["seconds"]), int(kw["batch_size"])
-        if not 0.04 <= seconds <= 240.0 or not 1 <= batch <= 128:
-            raise ValueError("MiniMax Music 3 duration/batch is outside supported limits.")
+        if not math.isfinite(seconds) or not 0.04 <= seconds <= 360.0 or not 1 <= batch <= 4096:
+            raise ValueError("MiniMax Music 3 duration must be 0.04..360 seconds and batch_size 1..4096.")
         try:
             from comfy.ldm.minimax_music.ar import AUDIO_FRAMES_PER_SECOND, MAX_AUDIO_FRAMES
             from comfy.ldm.minimax_music.dit import latent_length
             audio_frames = min(MAX_AUDIO_FRAMES, max(1, round(seconds * AUDIO_FRAMES_PER_SECOND)))
             length = latent_length(audio_frames)
-        except Exception:
-            AUDIO_FRAMES_PER_SECOND, audio_frames, length = 50, round(seconds * 50), round(seconds * 50)
+        except ImportError:
+            AUDIO_FRAMES_PER_SECOND = 25
+            audio_frames = min(9000, max(1, round(seconds * AUDIO_FRAMES_PER_SECOND)))
+            length = max(1, int(audio_frames * 44100 / 24000 * 960 / 512))
         samples = torch.zeros((batch, 128, length), device=_intermediate_device(), dtype=torch.float32)
         return ({"samples": samples, "type": "audio", "downscale_ratio_temporal": 512}, length / AUDIO_FRAMES_PER_SECOND, f"MiniMax Music 3 audio latent: [B,128,{length}], {audio_frames} acoustic frames, {length / AUDIO_FRAMES_PER_SECOND:.2f} seconds. Native model code determines the compressed latent length.")
 
     if operation == "wan_control":
         pos, neg = kw["positive"], kw["negative"]
         vae = kw["vae"]
+        model = kw.get("model")
         width, height = _align_resolution(kw["width"], kw["height"], profile)
         frames = int(kw["frames"])
+        batch_size = int(kw["batch_size"])
+        if not 1 <= batch_size <= 4096:
+            raise ValueError("batch_size must be between 1 and 4096.")
         aligned, temporal, _, _ = _frame_grid(frames, 16.0, profile)
-        channels, compression = _latent_channels(vae, profile), _spatial_compression(vae, profile)
-        latent = torch.zeros((int(kw["batch_size"]), channels, temporal, height // compression, width // compression), device=_intermediate_device())
+
+        channels = _latent_channels(vae, profile)
+        compression = _spatial_compression(vae, profile)
+        native = _native_latent_metadata(model)
+        if native is not None and native["dimensions"] == 3:
+            channels = native["channels"]
+            compression = native["spatial_compression"]
+        if channels < 1 or compression < 1:
+            raise ValueError("Wan VAE has invalid native latent geometry.")
+        latent_height, latent_width = height // compression, width // compression
+        latent = torch.zeros(
+            (batch_size, channels, temporal, latent_height, latent_width),
+            device=_intermediate_device(), dtype=torch.float32,
+        )
+
+        is_wan22 = channels == 48 or any(
+            "wan22" in name for name in (_class_names(model) if model is not None else set())
+        )
+        concat_base = torch.zeros_like(latent)
+        try:
+            import comfy.latent_formats
+            latent_format = comfy.latent_formats.Wan22() if is_wan22 else comfy.latent_formats.Wan21()
+            concat_base = latent_format.process_out(concat_base)
+        except (ImportError, AttributeError):
+            # Import-only tests have no ComfyUI package; retain the native tensor
+            # shape while using a neutral zero conditioning payload.
+            pass
+        concat = concat_base.repeat(1, 2, 1, 1, 1)
+
+        def encode_sequence(image, label):
+            pixels = _resize_image(image[:aligned], width, height, "cover")
+            encoded = _encode_image(vae, pixels[..., :3])
+            if encoded.ndim == 4:
+                if encoded.shape[0] == pixels.shape[0] and pixels.shape[0] > 1:
+                    encoded = encoded.permute(1, 0, 2, 3).unsqueeze(0)
+                else:
+                    encoded = encoded.unsqueeze(2)
+            if encoded.ndim != 5:
+                raise ValueError(f"Wan {label} VAE encoding must be a 5D latent tensor.")
+            if encoded.shape[0] != 1 or encoded.shape[1] != channels:
+                raise ValueError(
+                    f"Wan {label} VAE encoding shape {tuple(encoded.shape)} does not match "
+                    f"the native {channels}-channel latent contract."
+                )
+            return encoded[:, :, :temporal].to(device=concat.device, dtype=concat.dtype)
+
         control_video = kw.get("control_video")
         start_image = kw.get("start_image")
-        if control_video is None and start_image is None:
-            raise ValueError("Wan Fun Control needs a start_image or control_video.")
-        pieces = []
-        for video in (start_image, control_video):
-            if video is not None:
-                frames_in = _resize_image(video[:aligned], width, height, "cover")
-                encoded = vae.encode(frames_in[..., :3])
-                if encoded.ndim == 4:
-                    encoded = encoded.unsqueeze(2)
-                if encoded.shape[2] < temporal:
-                    pad = torch.zeros((*encoded.shape[:2], temporal - encoded.shape[2], *encoded.shape[-2:]), device=encoded.device, dtype=encoded.dtype)
-                    encoded = torch.cat((encoded, pad), dim=2)
-                else:
-                    encoded = encoded[:, :, :temporal]
-                pieces.append(encoded)
-        if pieces:
-            concat = torch.cat(pieces, dim=1)
-            values = {"concat_latent_image": concat}
-            pos, neg = _copy_conditioning(pos, values), _copy_conditioning(neg, values)
-        return (pos, neg, {"samples": latent, "type": "video"})
+        if control_video is not None:
+            encoded = encode_sequence(control_video, "control-video")
+            count = min(temporal, encoded.shape[2])
+            concat[:, :channels, :count] = encoded[:, :, :count]
+        if start_image is not None:
+            encoded = encode_sequence(start_image, "start-image")
+            count = min(temporal, encoded.shape[2])
+            concat[:, channels:, :count] = encoded[:, :, :count]
+
+        values = {"concat_latent_image": concat}
+        clip_vision_output = kw.get("clip_vision_output")
+        if clip_vision_output is not None:
+            values["clip_vision_output"] = clip_vision_output
+
+        ref_image = kw.get("ref_image")
+        if ref_image is not None and not is_wan22:
+            raise ValueError("ref_image is supported by Wan 2.2 Fun Control; use start_image for Wan 2.1.")
+        pos, neg = _copy_conditioning(pos, values), _copy_conditioning(neg, values)
+        if ref_image is not None:
+            ref_latent = _encode_image(
+                vae, _resize_image(ref_image[:1], width, height, "cover")[..., :3]
+            )
+            if ref_latent.ndim == 4:
+                ref_latent = ref_latent.unsqueeze(2)
+            if ref_latent.ndim != 5 or ref_latent.shape[1] != channels:
+                raise ValueError("Wan 2.2 reference-image VAE encoding has an invalid native shape.")
+            pos = _append_conditioning(pos, {"reference_latents": [ref_latent]})
+            neg = _append_conditioning(neg, {"reference_latents": [ref_latent]})
+
+        if is_wan22:
+            # Wan 2.2 uses a 4x-expanded temporal mask and records the channel
+            # boundary so the denoiser can distinguish reference/control halves.
+            mask = torch.ones(
+                (1, 1, temporal * 4, latent_height, latent_width),
+                device=latent.device, dtype=latent.dtype,
+            )
+            if start_image is not None:
+                mask[:, :, :min(mask.shape[2], int(start_image.shape[0]) + 3)] = 0.0
+            mask = mask.view(
+                1, mask.shape[2] // 4, 4, latent_height, latent_width
+            ).transpose(1, 2)
+            pos = _copy_conditioning(pos, {"concat_mask": mask, "concat_mask_index": channels})
+            neg = _copy_conditioning(neg, {"concat_mask": mask, "concat_mask_index": channels})
+
+        latent_result = {
+            "samples": latent,
+            "type": "video",
+            "downscale_ratio_spacial": compression,
+            "downscale_ratio_temporal": 4,
+        }
+        return (pos, neg, latent_result)
     if operation == "wan_vace":
-        control = kw["control_video"]
-        mask, _ = _normalize_mask(kw["mask"])
         vae = kw["vae"]
         width, height = _align_resolution(kw["width"], kw["height"], profile)
-        aligned, temporal, _, _ = _frame_grid(kw["frames"], 16.0, profile)
-        control = _resize_image(control[:aligned], width, height, "cover")
-        control_latent = vae.encode(control[..., :3])
-        if control_latent.ndim == 4:
-            control_latent = control_latent.unsqueeze(2)
-        if control_latent.shape[2] < temporal:
-            pad = torch.zeros((*control_latent.shape[:2], temporal - control_latent.shape[2], *control_latent.shape[-2:]), device=control_latent.device, dtype=control_latent.dtype)
-            control_latent = torch.cat((control_latent, pad), dim=2)
+        aligned, latent_length, _, _ = _frame_grid(kw["frames"], 16.0, profile)
+        batch_size = int(kw["batch_size"])
+        strength = float(kw["strength"])
+        if not 1 <= batch_size <= 4096:
+            raise ValueError("batch_size must be between 1 and 4096.")
+        if not math.isfinite(strength) or not 0.0 <= strength <= 1000.0:
+            raise ValueError("VACE strength must be finite and between 0 and 1000.")
+
+        control_video = kw.get("control_video")
+        if control_video is None:
+            control = torch.full(
+                (aligned, height, width, 3), 0.5,
+                device=_intermediate_device(), dtype=torch.float32,
+            )
         else:
-            control_latent = control_latent[:, :, :temporal]
-        mask = mask.unsqueeze(2).expand(-1, -1, temporal, -1, -1)
-        resized_mask = F.interpolate(mask, size=(temporal, control_latent.shape[-2], control_latent.shape[-1]), mode="trilinear", align_corners=False)
-        values = {"vace_video": control_latent, "vace_mask": resized_mask}
-        pos = _copy_conditioning(kw["positive"], values)
-        neg = _copy_conditioning(kw["negative"], values)
-        zeros = torch.zeros((1, _latent_channels(vae, profile), temporal, height // 8, width // 8), device=_intermediate_device())
-        return (pos, neg, {"samples": zeros, "type": "video"})
+            control = _resize_image(control_video[:aligned], width, height, "cover")
+            if control.shape[0] < aligned:
+                padded = torch.full(
+                    (aligned, height, width, 3), 0.5,
+                    device=control.device, dtype=control.dtype,
+                )
+                padded[:control.shape[0]] = control[..., :3]
+                control = padded
+
+        control_masks = kw.get("control_masks")
+        if control_masks is None:
+            control_masks = kw.get("mask")  # Legacy socket name, retained for saved workflows.
+        if control_masks is None:
+            mask = torch.ones(
+                (aligned, height, width, 1),
+                device=control.device, dtype=control.dtype,
+            )
+        else:
+            mask, _ = _normalize_mask(control_masks)
+            mask = F.interpolate(
+                mask[:aligned], size=(height, width),
+                mode="bilinear", align_corners=False,
+            ).movedim(1, -1)
+            if mask.shape[0] < aligned:
+                padding = torch.ones(
+                    (aligned - mask.shape[0], height, width, 1),
+                    device=mask.device, dtype=mask.dtype,
+                )
+                mask = torch.cat((mask, padding), dim=0)
+            else:
+                mask = mask[:aligned]
+            mask = mask.to(device=control.device, dtype=control.dtype)
+
+        def as_video_latent(encoded, source_frames: int, label: str):
+            if not isinstance(encoded, torch.Tensor):
+                raise TypeError(f"VAE {label} encode() must return a tensor.")
+            if encoded.ndim == 5:
+                return encoded
+            if encoded.ndim == 4:
+                if encoded.shape[0] == source_frames and source_frames > 1:
+                    return encoded.permute(1, 0, 2, 3).unsqueeze(0)
+                return encoded.unsqueeze(2)
+            raise ValueError(f"VAE {label} encoding must return a 4D image batch or 5D video latent.")
+
+        inactive = (control - 0.5) * (1.0 - mask) + 0.5
+        reactive = (control - 0.5) * mask + 0.5
+        inactive_latent = as_video_latent(
+            vae.encode(inactive[..., :3]), aligned, "inactive VACE video"
+        )
+        reactive_latent = as_video_latent(
+            vae.encode(reactive[..., :3]), aligned, "reactive VACE video"
+        )
+        control_video_latent = torch.cat((inactive_latent, reactive_latent), dim=1)
+
+        reference_image = kw.get("reference_image")
+        trim_latent = 0
+        if reference_image is not None:
+            reference_pixels = _resize_image(reference_image[:1], width, height, "cover")
+            reference_latent = as_video_latent(
+                vae.encode(reference_pixels[..., :3]), 1, "VACE reference image"
+            )
+            # Native Wan VACE reserves 32 channels per reference slice:
+            # the VAE image latent plus a Wan21.process_out zero latent.
+            try:
+                import comfy.latent_formats
+                reference_padding = comfy.latent_formats.Wan21().process_out(
+                    torch.zeros_like(reference_latent)
+                )
+            except (ImportError, AttributeError):
+                reference_padding = torch.zeros_like(reference_latent)
+            reference_latent = torch.cat(
+                (reference_latent, reference_padding), dim=1
+            )
+            trim_latent = int(reference_latent.shape[2])
+            control_video_latent = torch.cat(
+                (reference_latent, control_video_latent), dim=2
+            )
+            latent_length += trim_latent
+
+        # Match ComfyUI's native Wan VACE mask packing: 8x8 pixel masks become
+        # 64 latent mask channels, then are resized onto the 4k+1 latent timeline.
+        vae_stride = 8
+        if height % vae_stride or width % vae_stride:
+            raise ValueError("Wan VACE width and height must be divisible by 8.")
+        height_mask, width_mask = height // vae_stride, width // vae_stride
+        mask_grid = mask[..., 0].reshape(
+            aligned, height_mask, vae_stride, width_mask, vae_stride
+        )
+        mask_grid = mask_grid.permute(2, 4, 0, 1, 3)
+        mask_grid = mask_grid.reshape(
+            vae_stride * vae_stride, aligned, height_mask, width_mask
+        )
+        mask_latent = F.interpolate(
+            mask_grid.unsqueeze(0),
+            size=(latent_length - trim_latent, height_mask, width_mask),
+            mode="nearest-exact",
+        ).squeeze(0)
+        if trim_latent:
+            mask_padding = torch.zeros_like(
+                mask_latent[:, :trim_latent, :, :]
+            )
+            mask_latent = torch.cat((mask_padding, mask_latent), dim=1)
+        mask_latent = mask_latent.unsqueeze(0)
+
+        values = {
+            "vace_frames": [control_video_latent],
+            "vace_mask": [mask_latent],
+            "vace_strength": [strength],
+        }
+
+        def append_conditioning(current):
+            if not isinstance(current, (list, tuple)):
+                raise TypeError("CONDITIONING must be a list of [embedding, metadata] entries.")
+            output = []
+            for item in current:
+                if not isinstance(item, (list, tuple)) or not item or not isinstance(item[0], torch.Tensor):
+                    raise ValueError("Each CONDITIONING entry must contain an embedding tensor.")
+                metadata = dict(item[1]) if len(item) > 1 and isinstance(item[1], dict) else {}
+                for key, new_values in values.items():
+                    existing = metadata.get(key, [])
+                    if not isinstance(existing, list):
+                        existing = [existing]
+                    metadata[key] = existing + list(new_values)
+                output.append([item[0], metadata])
+            return output
+
+        pos = append_conditioning(kw["positive"])
+        neg = append_conditioning(kw["negative"])
+        latent = torch.zeros(
+            (batch_size, 16, latent_length, height // 8, width // 8),
+            device=_intermediate_device(), dtype=torch.float32,
+        )
+        return (
+            pos,
+            neg,
+            {"samples": latent, "type": "video", "downscale_ratio_spacial": 8, "downscale_ratio_temporal": 4},
+            trim_latent,
+        )
     if operation == "model_router":
         model = kw["model_high"] if kw["stage"] == "high_noise" else kw["model_low"]
         _assert_model_if_connected(kw["model_high"], family)
