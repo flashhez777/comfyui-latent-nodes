@@ -244,3 +244,37 @@ def test_hunyuan15_image_to_video_node_is_distinct_from_hunyuan_video_10():
     node = NODE_CLASS_MAPPINGS["FlashHunyuanVideo15ImageToVideo"]
     required = node.INPUT_TYPES()["required"]
     assert {"positive", "negative", "vae", "image", "width", "height", "frames", "batch_size"} <= set(required)
+
+
+
+def test_hunyuan15_image_to_video_builds_native_concat_latent_and_mask():
+    image = torch.rand(9, 128, 128, 3)
+    conditioning = [[torch.ones(1, 2, 4), {}]]
+    vae = type(
+        "FakeHunyuan15VAE",
+        (),
+        {
+            "latent_channels": 32,
+            "spacial_compression_encode": lambda self: 16,
+            "encode": lambda self, pixels: torch.ones(
+                1, 32, max(1, (pixels.shape[0] - 1) // 4 + 1),
+                pixels.shape[1] // 16, pixels.shape[2] // 16
+            ),
+        },
+    )()
+    positive, negative, latent = NODE_CLASS_MAPPINGS[
+        "FlashHunyuanVideo15ImageToVideo"
+    ]().execute(
+        positive=conditioning,
+        negative=conditioning,
+        vae=vae,
+        image=image,
+        width=128,
+        height=128,
+        frames=9,
+        batch_size=1,
+        model=ModelPatcherStub(HunyuanVideo15()),
+    )
+    assert latent["samples"].shape == (1, 32, 3, 8, 8)
+    assert positive[0][1]["concat_latent_image"].shape == (1, 32, 3, 8, 8)
+    assert negative[0][1]["concat_mask"].shape == (1, 1, 3, 8, 8)
