@@ -13,6 +13,12 @@ else:  # pragma: no cover - direct local test import
 
 _UNSUPPORTED_MODEL_MARKERS = (
     "minimaxh3",
+    "acestep",
+    "acemusicflash",
+    "yue2",
+    "minimaxmusic3",
+    "stableaudio",
+    "mingimage",
     "trellis2",
     "direct3d",
     "triposplat",
@@ -20,6 +26,12 @@ _UNSUPPORTED_MODEL_MARKERS = (
 )
 _UNSUPPORTED_FORMAT_MARKERS = (
     "minimaxh3",
+    "aceaudio",
+    "acemusicflash",
+    "yue2",
+    "minimaxmusic3",
+    "stableaudio",
+    "mingimage",
     "trellis",
     "direct3d",
     "triposplat",
