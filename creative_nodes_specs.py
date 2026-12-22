@@ -23,7 +23,7 @@ def _dispatch(operation: str, schema: str, **kwargs):
         if schema.startswith("IMAGE_GENERATOR"):
             return _exec_generator(operation, **kwargs)
         if operation.startswith("batch_"):
-            return _exec_batch(operation[6:], **kwargs)
+            return _exec_batch(operation, **kwargs)
         return _exec_image(operation, **kwargs)
     if schema.startswith("MASK"):
         return _exec_mask(operation, **kwargs)
