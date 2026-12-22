@@ -548,3 +548,64 @@ def test_native_audio_or_nested_av_latents_are_not_accepted_by_image_video_empty
         NODE_CLASS_MAPPINGS["FlashWanEmptyLatent"]().execute(
             width=128, height=128, frames=5, batch_size=1, model=audio_model,
         )
+
+
+
+class _NativeWanVAE:
+    def encode(self, frames):
+        count, height, width, _ = frames.shape
+        temporal = ((count - 1) // 4) + 1
+        return torch.zeros(
+            (1, 16, temporal, height // 8, width // 8),
+            dtype=frames.dtype,
+            device=frames.device,
+        )
+
+
+def test_wan_vace_matches_native_conditioning_contract_and_keeps_legacy_mask():
+    node_class = NODE_CLASS_MAPPINGS["FlashWanVACEControl"]
+    node = node_class()
+    positive = [[torch.zeros((1, 1, 8)), {}]]
+    negative = [[torch.zeros((1, 1, 8)), {}]]
+    result = getattr(node, node_class.FUNCTION)(
+        positive=positive,
+        negative=negative,
+        vae=_NativeWanVAE(),
+        width=128,
+        height=128,
+        frames=5,
+        batch_size=2,
+        strength=0.75,
+        control_video=torch.rand((5, 128, 128, 3)),
+        mask=torch.ones((5, 128, 128)),
+        reference_image=torch.rand((1, 128, 128, 3)),
+        universal_input="vace-passthrough",
+    )
+
+    pos, neg, latent, trim_latent, universal = result
+    assert latent["samples"].shape == (2, 16, 3, 16, 16)
+    assert latent["type"] == "video"
+    assert latent["downscale_ratio_spacial"] == 8
+    assert latent["downscale_ratio_temporal"] == 4
+    assert trim_latent == 1
+    assert universal == "vace-passthrough"
+
+    for conditioning in (pos, neg):
+        metadata = conditioning[0][1]
+        assert set(("vace_frames", "vace_mask", "vace_strength")) <= set(metadata)
+        assert metadata["vace_frames"][0].shape == (1, 32, 3, 16, 16)
+        assert metadata["vace_mask"][0].shape == (1, 64, 3, 16, 16)
+        assert metadata["vace_strength"] == [0.75]
+
+
+def test_wan_vace_exposes_current_and_legacy_mask_inputs_and_four_native_outputs():
+    node_class = NODE_CLASS_MAPPINGS["FlashWanVACEControl"]
+    inputs = node_class.INPUT_TYPES()
+    assert "control_masks" in inputs.get("optional", {})
+    assert "mask" in inputs.get("optional", {})
+    assert node_class.RETURN_TYPES[:4] == (
+        "CONDITIONING", "CONDITIONING", "LATENT", "INT"
+    )
+    assert node_class.RETURN_NAMES[:4] == (
+        "positive", "negative", "latent", "trim_latent"
+    )
