@@ -1153,6 +1153,18 @@ def execute_model_node(operation: str, family: str, **kw):
             reference_latent = as_video_latent(
                 vae.encode(reference_pixels[..., :3]), 1, "VACE reference image"
             )
+            # Native Wan VACE reserves 32 channels per reference slice:
+            # the VAE image latent plus a Wan21.process_out zero latent.
+            try:
+                import comfy.latent_formats
+                reference_padding = comfy.latent_formats.Wan21().process_out(
+                    torch.zeros_like(reference_latent)
+                )
+            except (ImportError, AttributeError):
+                reference_padding = torch.zeros_like(reference_latent)
+            reference_latent = torch.cat(
+                (reference_latent, reference_padding), dim=1
+            )
             trim_latent = int(reference_latent.shape[2])
             control_video_latent = torch.cat(
                 (reference_latent, control_video_latent), dim=2
