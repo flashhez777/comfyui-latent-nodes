@@ -1,9 +1,22 @@
+import pytest
 import torch
 
 from model_nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS, NODE_SPECS
 
 
 class MiniMaxH3Model:
+    pass
+
+
+class MiniMaxH3Image:
+    pass
+
+
+class QwenImage:
+    pass
+
+
+class HunyuanImage21:
     pass
 
 
@@ -363,3 +376,56 @@ def test_each_family_sets_its_native_canvas_temporal_grid_and_fps_defaults():
     wan_empty = NODE_CLASS_MAPPINGS["FlashWanEmptyLatent"].INPUT_TYPES()["required"]
     assert wan_empty["width"][1]["default"] == 832
     assert wan_empty["height"][1]["default"] == 480
+
+
+def test_minimax_h3_image_empty_latent_is_single_frame_video_not_nested_av():
+    latent = NODE_CLASS_MAPPINGS["FlashMiniMaxH3EmptyLatent"]().execute(
+        width=128, height=128, frames=1, batch_size=1,
+        model=ModelPatcherStub(MiniMaxH3Image()),
+    )[0]
+    assert isinstance(latent["samples"], torch.Tensor)
+    assert latent["samples"].shape == (1, 24, 1, 8, 8)
+    assert latent["type"] == "video"
+    assert latent["downscale_ratio_spacial"] == 16
+
+
+def test_minimax_h3_image_is_rejected_by_video_only_conditioning_nodes():
+    with pytest.raises(ValueError, match="image-only"):
+        NODE_CLASS_MAPPINGS["FlashMiniMaxH3ImageToVideo"]().execute(
+            model=ModelPatcherStub(MiniMaxH3Image())
+        )
+
+
+def test_qwen_image_v1_empty_latent_uses_native_16_channel_eightfold_grid():
+    latent = NODE_CLASS_MAPPINGS["FlashQwenEmptyLatent"]().execute(
+        width=1024, height=1024, frames=1, batch_size=1,
+        model=ModelPatcherStub(QwenImage()),
+    )[0]
+    assert latent["samples"].shape == (1, 16, 128, 128)
+    assert latent["type"] == "image"
+
+
+def test_hunyuan_image_21_empty_latent_uses_native_64_channel_32x_grid():
+    latent = NODE_CLASS_MAPPINGS["FlashHunyuanEmptyLatent"]().execute(
+        width=1024, height=1024, frames=1, batch_size=1,
+        model=ModelPatcherStub(HunyuanImage21()),
+    )[0]
+    assert latent["samples"].shape == (1, 64, 32, 32)
+    assert latent["type"] == "image"
+    assert latent["downscale_ratio_spacial"] == 32
+
+
+def test_hunyuan_image_21_is_rejected_by_video_only_conditioning_nodes():
+    with pytest.raises(ValueError, match="image-only"):
+        NODE_CLASS_MAPPINGS["FlashHunyuanVideo15ImageToVideo"]().execute(
+            model=ModelPatcherStub(HunyuanImage21())
+        )
+
+
+def test_wan22_empty_latent_uses_native_48_channel_sixteenth_scale():
+    latent = NODE_CLASS_MAPPINGS["FlashWanEmptyLatent"]().execute(
+        width=128, height=128, frames=5, batch_size=1,
+        model=ModelPatcherStub(WAN22()),
+    )[0]
+    assert latent["samples"].shape == (1, 48, 2, 8, 8)
+    assert latent["downscale_ratio_spacial"] == 16
