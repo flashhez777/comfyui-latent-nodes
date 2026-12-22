@@ -487,42 +487,58 @@ def _spatial_compression(vae: Any, profile: dict[str, Any]) -> int:
 
 
 def _video_latent_shape(family: str, width: int, height: int, frames: int, batch_size: int, vae: Any = None, model: Any = None):
-    profile = MODEL_PROFILES[family]
+    profile = _profile_for_model(family, model)
     effective_profile = profile
     names = _class_names(model) if model is not None else set()
     if family == "cosmos":
         if any("mochi" in name for name in names):
-            effective_profile = dict(profile, frame_multiple=6)
+            effective_profile = dict(profile, frame_multiple=6, temporal_factor=6)
         elif any("cogvideox" in name or "cosmospredict2" in name for name in names):
-            effective_profile = dict(profile, frame_multiple=4)
+            effective_profile = dict(profile, frame_multiple=4, temporal_factor=4)
+
+    if family == "hunyuan" and any("hunyuanimage21" in name for name in names):
+        raise ValueError("Hunyuan Image 2.1 is image-only; use the Hunyuan image latent path.")
     aligned, temporal, _, _ = _frame_grid(frames, float(profile["fps"]), effective_profile)
-    channels = _latent_channels(vae, profile)
-    compression = _spatial_compression(vae, profile)
-    if family == "ltx":
-        # Native LTX-V latent layout: 128 channels, /32 spatial, /8 temporal.
-        channels, compression, temporal = 128, 32, ((aligned - 1) // 8) + 1
-    elif family == "hunyuan":
-        names = _class_names(model) if model is not None else set()
-        if any("hunyuanvideo15" in name for name in names):
-            channels, compression = 32, 16
-        else:
-            channels, compression = 16, 8
-    elif family == "wan":
-        model_names = _class_names(model) if model is not None else set()
-        if any("wan22" in name for name in model_names) and vae is None:
-            channels, compression = 48, 16
-        temporal = ((aligned - 1) // 4) + 1
-    elif family == "cosmos":
-        names = _class_names(model) if model is not None else set()
-        if any("mochi" in name for name in names):
-            channels, compression, temporal = 12, 8, ((aligned - 1) // 6) + 1
-        elif any("cogvideox" in name or "cosmospredict2" in name for name in names):
-            channels, compression, temporal = 16, 8, ((aligned - 1) // 4) + 1
-        else:
-            channels, compression, temporal = 16, 8, ((aligned - 1) // 8) + 1
+
+    native = _native_latent_metadata(model)
+    if native is not None and native["dimensions"] == 3:
+        channels = native["channels"]
+        compression = native["spatial_compression"]
+        temporal = ((aligned - 1) // native["temporal_factor"]) + 1
+    else:
+        channels = _latent_channels(vae, profile)
+        compression = _spatial_compression(vae, profile)
+        if family == "ltx":
+            # Native LTX-V latent layout: 128 channels, /32 spatial, /8 temporal.
+            channels, compression, temporal = 128, 32, ((aligned - 1) // 8) + 1
+        elif family == "hunyuan":
+            if any("hunyuanvideo15" in name for name in names):
+                channels, compression = 32, 16
+            else:
+                channels, compression = 16, 8
+        elif family == "wan":
+            if any("wan22" in name for name in names) or any("pan2" in name for name in names):
+                channels, compression = 48, 16
+            elif any("seedvr2" in name for name in names):
+                channels, compression = 16, 8
+            temporal = ((aligned - 1) // int(profile["temporal_factor"])) + 1
+        elif family == "cosmos":
+            if any("mochi" in name for name in names):
+                channels, compression, temporal = 12, 8, ((aligned - 1) // 6) + 1
+            elif any("cogvideox" in name or "cosmospredict2" in name for name in names):
+                channels, compression, temporal = 16, 8, ((aligned - 1) // 4) + 1
+            else:
+                channels, compression, temporal = 16, 8, ((aligned - 1) // 8) + 1
+
     if family == "minimax":
         raise ValueError("MiniMax H3 uses a nested audio/video latent; use the H3 AV planner or H3 Image-to-Video node.")
-    return (int(batch_size), int(channels), int(temporal), max(1, height // compression), max(1, width // compression))
+    return (
+        int(batch_size),
+        int(channels),
+        int(temporal),
+        max(1, height // int(compression)),
+        max(1, width // int(compression)),
+    )
 
 
 def _build_video_latent(family: str, width: int, height: int, frames: int, batch_size: int, vae: Any = None, model: Any = None) -> dict[str, Any]:
@@ -532,20 +548,13 @@ def _build_video_latent(family: str, width: int, height: int, frames: int, batch
         raise ValueError("MiniMax H3 uses nested AV latents; use Flash MiniMax H3 AV Planner / Image to Video.")
     if family == "flux" or family == "qwen" or family == "sd":
         raise ValueError(f"{_family_name(family)} is an image model family; use frames=1 and its image latent node.")
+
     profile = _profile_for_model(family, model)
     shape = _video_latent_shape(family, width, height, frames, batch_size, vae, model)
     latent = torch.zeros(shape, device=_intermediate_device(), dtype=torch.float32)
-    compression = _spatial_compression(vae, profile)
-    names = _class_names(model) if model is not None else set()
-    if family == "ltx":
-        compression = 32
-    elif family == "hunyuan" and any("hunyuanvideo15" in name for name in names):
-        compression = 16
-    elif family == "wan" and any("wan22" in name for name in names) and vae is None:
-        compression = 16
-    elif family == "cosmos":
-        compression = 8
-    return {"samples": latent, "type": "video", "downscale_ratio_spacial": compression}
+    native = _native_latent_metadata(model)
+    compression = native["spatial_compression"] if native is not None and native["dimensions"] == 3 else _spatial_compression(vae, profile)
+    return {"samples": latent, "type": "video", "downscale_ratio_spacial": int(compression)}
 
 
 def _build_empty_latent(family: str, width: int, height: int, frames: int, batch_size: int, vae: Any = None, model: Any = None) -> dict[str, Any]:
@@ -554,6 +563,8 @@ def _build_empty_latent(family: str, width: int, height: int, frames: int, batch
     profile = _profile_for_model(family, model)
     width, height = _align_resolution(width, height, profile)
     names = _class_names(model) if model is not None else set()
+    native = _native_latent_metadata(model)
+
     if family == "minimax":
         if any("minimaxh3image" in name for name in names):
             if int(batch_size) != 1:
@@ -570,45 +581,50 @@ def _build_empty_latent(family: str, width: int, height: int, frames: int, batch
         video = torch.zeros((batch_size, 24, video_t, height // 16, width // 16), device=_intermediate_device())
         audio = torch.zeros((batch_size, 32, 2, audio_t), device=_intermediate_device())
         return {"samples": NestedTensor((video, audio))}
+
     if family == "hunyuan" and any("hunyuanimage21" in name for name in names):
         samples = torch.zeros((batch_size, 64, height // 32, width // 32), device=_intermediate_device())
         return {"samples": samples, "type": "image", "downscale_ratio_spacial": 32}
+
     if family == "flux":
-        # FLUX.2 / FLUX.3 use a different latent grid from FLUX.1.
-        model_names = _class_names(model) if model is not None else set()
-        is_flux2 = any("flux2" in name or "flux3" in name for name in model_names)
-        if is_flux2:
-            channels, compression = 128, 16
+        if native is not None and native["dimensions"] == 2:
+            channels, compression = native["channels"], native["spatial_compression"]
+        elif model is not None:
+            channels, compression = int(profile["latent_channels"]), int(profile["spatial_compression"])
         elif vae is not None:
             channels, compression = _latent_channels(vae, profile), _spatial_compression(vae, profile)
         else:
-            channels, compression = 16, 8
+            channels, compression = int(profile["latent_channels"]), int(profile["spatial_compression"])
         shape = (batch_size, channels, height // compression, width // compression)
     elif family == "qwen":
         channels = _latent_channels(vae, profile)
         compression = _spatial_compression(vae, profile)
         shape = (batch_size, channels, height // compression, width // compression)
     elif family == "sd":
-        model_names = _class_names(model) if model is not None else set()
-        channels = _latent_channels(vae, profile) if vae is not None else (16 if any("sd3" in name for name in model_names) else 4)
-        compression = _spatial_compression(vae, profile)
+        if native is not None and native["dimensions"] == 2:
+            channels, compression = native["channels"], native["spatial_compression"]
+        else:
+            channels = _latent_channels(vae, profile) if vae is not None else int(profile["latent_channels"])
+            compression = _spatial_compression(vae, profile)
         shape = (batch_size, channels, height // compression, width // compression)
     else:
         shape = _video_latent_shape(family, width, height, frames, batch_size, vae, model)
+
     latent = torch.zeros(shape, device=_intermediate_device(), dtype=torch.float32)
     result = {"samples": latent, "type": "image" if len(shape) == 4 else "video"}
     if len(shape) == 5:
-        compression = _spatial_compression(vae, profile)
-        names = _class_names(model) if model is not None else set()
-        if family == "ltx":
-            compression = 32
-        elif family == "hunyuan" and any("hunyuanvideo15" in name for name in names):
-            compression = 16
-        elif family == "cosmos":
-            compression = 8
-        result["downscale_ratio_spacial"] = compression
+        result["downscale_ratio_spacial"] = (
+            native["spatial_compression"]
+            if native is not None and native["dimensions"] == 3
+            else int(profile["spatial_compression"])
+        )
+    elif family in {"flux", "sd", "qwen"}:
+        result["downscale_ratio_spacial"] = (
+            native["spatial_compression"]
+            if native is not None and native["dimensions"] == 2 and family != "qwen"
+            else int(profile["spatial_compression"])
+        )
     return result
-
 
 def _set_reference_conditioning(conditioning: Any, family: str, latent: torch.Tensor) -> list:
     if family == "minimax":
