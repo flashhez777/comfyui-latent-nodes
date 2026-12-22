@@ -80,9 +80,9 @@ def test_model_family_optimizer_nodes_are_registered():
 def test_40_mib_workspace_budget_clamps_h3_activation_chunks():
     assert WORKSPACE_BUDGET_MIB == 40
     assert WORKSPACE_BUDGET_BYTES == 40 * 1024 * 1024
-    assert maximum_h3_chunk_rows() == 1024
-    assert clamp_h3_chunk_rows(16384) == (1024, 1024)
-    assert clamp_h3_chunk_rows(512) == (512, 1024)
+    assert maximum_h3_chunk_rows() == 1280
+    assert clamp_h3_chunk_rows(16384) == (1280, 1280)
+    assert clamp_h3_chunk_rows(512) == (512, 1280)
 
 
 def test_attention_tiles_fit_the_40_mib_flash_workspace():
