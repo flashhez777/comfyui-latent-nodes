@@ -84,7 +84,7 @@ def test_model_family_detection_rejects_mismatched_architectures():
 
 
 def test_minimax_h3_frame_alignment_uses_17k_plus_5_grid():
-    frames, latent_frames, duration, report = NODE_CLASS_MAPPINGS[
+    frames, latent_frames, duration, report, _passthrough = NODE_CLASS_MAPPINGS[
         "FlashMiniMaxH3FrameGrid"
     ]().execute(frames=125, fps=24)
     assert frames == 141
