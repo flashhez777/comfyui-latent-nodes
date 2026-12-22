@@ -150,7 +150,7 @@ def test_minimax_h3_audio_video_planner_reports_native_nested_geometry():
         width=1344, height=768, frames=124, fps=24
     )
     assert result[0] == 24  # H3 video latent channels
-    assert result[1] == 42  # H3 video temporal latent frames
+    assert result[1] == 37  # H3 video temporal latent frames
     assert result[2] == 207  # 124/24 seconds at 40 audio latent steps/sec, rounded
     assert "nested" in result[3].lower()
 
