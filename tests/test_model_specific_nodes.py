@@ -692,3 +692,15 @@ def test_wan22_fun_control_uses_native_mask_index_and_reference_latents():
     assert metadata["reference_latents"][0].shape == (1, 48, 1, 8, 8)
     assert "concat_mask" in negative[0][1]
     assert universal == "wan22-passthrough"
+
+
+
+def test_wan_fun_control_declares_variant_model_and_current_native_optional_inputs():
+    node_class = NODE_CLASS_MAPPINGS["FlashWanFunControl"]
+    inputs = node_class.INPUT_TYPES()
+    optional = inputs.get("optional", {})
+    assert "model" in optional
+    assert "clip_vision_output" in optional
+    assert "ref_image" in optional
+    assert "start_image" in optional
+    assert "control_video" in optional
