@@ -172,15 +172,13 @@ def test_wan_image_to_video_builds_native_concat_conditioning_and_noise_mask():
     assert "noise_mask" not in latent
 
 
-def test_minimax_h3_model_guard_reports_wrong_architecture():
-    try:
-        NODE_CLASS_MAPPINGS["FlashMiniMaxH3ModelCheck"]().execute(
-            model=ModelPatcherStub(WAN22())
-        )
-    except ValueError as exc:
-        assert "MiniMax H3" in str(exc)
-    else:
-        raise AssertionError("Mismatched model architecture should be rejected")
+def test_minimax_h3_model_check_reports_wrong_architecture_without_mutating_model():
+    report, compatible = NODE_CLASS_MAPPINGS["FlashMiniMaxH3ModelCheck"]().execute(
+        model=ModelPatcherStub(WAN22())
+    )
+    assert compatible is False
+    assert "MISMATCH" in report
+    assert "WAN22" in report
 
 
 def test_every_family_has_prompt_and_sampling_nodes():
