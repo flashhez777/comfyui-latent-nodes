@@ -408,3 +408,17 @@ else:  # pragma: no cover - direct local test import
 NODE_CLASS_MAPPINGS.update(H3_TOKEN_NODE_CLASS_MAPPINGS)
 NODE_DISPLAY_NAME_MAPPINGS.update(H3_TOKEN_DISPLAY_NAME_MAPPINGS)
 
+# Optional pack of 200 model-agnostic creative utility nodes.
+if __package__:
+    from .creative_nodes import (
+        NODE_CLASS_MAPPINGS as CREATIVE_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as CREATIVE_DISPLAY_NAME_MAPPINGS,
+    )
+else:  # pragma: no cover - direct local test import
+    from creative_nodes import (
+        NODE_CLASS_MAPPINGS as CREATIVE_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as CREATIVE_DISPLAY_NAME_MAPPINGS,
+    )
+
+NODE_CLASS_MAPPINGS.update(CREATIVE_NODE_CLASS_MAPPINGS)
+NODE_DISPLAY_NAME_MAPPINGS.update(CREATIVE_DISPLAY_NAME_MAPPINGS)
