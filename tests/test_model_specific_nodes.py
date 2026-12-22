@@ -66,7 +66,17 @@ class NativeLatentFormat:
         self.latent_dimensions = dimensions
         self.spacial_downscale_ratio = spatial
         self.temporal_downscale_ratio = temporal
-        self.__class__.__name__ = name
+        self.format_name = name
+
+
+class ModelPatcherStub:
+    def __init__(self, diffusion_model):
+        self.diffusion_model = diffusion_model
+        self.model = diffusion_model
+
+    def get_model_object(self, name):
+        assert name == "diffusion_model"
+        return self.diffusion_model
 
 
 class NativeLatentPatcher(ModelPatcherStub):
@@ -83,16 +93,6 @@ class NativeLatentPatcher(ModelPatcherStub):
         if name == "diffusion_model":
             return self.diffusion_model
         raise AttributeError(name)
-
-
-class ModelPatcherStub:
-    def __init__(self, diffusion_model):
-        self.diffusion_model = diffusion_model
-        self.model = diffusion_model
-
-    def get_model_object(self, name):
-        assert name == "diffusion_model"
-        return self.diffusion_model
 
 
 def test_exactly_200_model_specific_nodes_are_registered():
