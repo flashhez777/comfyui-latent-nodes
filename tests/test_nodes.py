@@ -2,7 +2,7 @@ from nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 
 
 def test_all_nodes_are_registered_with_display_names():
-    assert len(NODE_CLASS_MAPPINGS) == 243
+    assert len(NODE_CLASS_MAPPINGS) == 247
     assert set(NODE_CLASS_MAPPINGS) == set(NODE_DISPLAY_NAME_MAPPINGS)
 
 
@@ -221,3 +221,44 @@ def test_all_registered_nodes_expose_universal_passthrough_contract():
             for group in inputs.values() for desc in group.values()
         )
         assert "*" in node.RETURN_TYPES
+
+
+def test_all_native_audio_latent_adapters_match_comfyui_tensor_contracts():
+    cases = [
+        ("FlashACEStep10AudioLatent", 2, {"seconds": 1.0, "batch_size": 2}, (2, 8, 16, 10), None),
+        ("FlashACEStep15AudioLatent", 3, {"seconds": 2.0, "batch_size": 3}, (3, 64, 50), 1764),
+        ("FlashYuE2AudioLatent", 1, {"seconds": 4.0, "batch_size": 1}, (1, 64, 100), 1920),
+        ("FlashMiniMaxMusic3AudioLatent", 1, {"seconds": 4.0, "batch_size": 1}, (1, 128, 344), 512),
+    ]
+    for node_id, expected_outputs, kwargs, expected_shape, temporal_ratio in cases:
+        node_class = NODE_CLASS_MAPPINGS[node_id]
+        result = getattr(node_class(), node_class.FUNCTION)(
+            **kwargs, universal_input="native-audio"
+        )
+        latent, actual_seconds, report, universal = result
+        assert tuple(latent["samples"].shape) == expected_shape
+        assert latent["type"] == "audio"
+        if temporal_ratio is None:
+            assert "downscale_ratio_temporal" not in latent
+        else:
+            assert latent["downscale_ratio_temporal"] == temporal_ratio
+        assert actual_seconds > 0
+        assert isinstance(report, str) and report
+        assert universal == "native-audio"
+
+
+def test_audio_latent_adapters_reject_invalid_durations_and_batch_sizes():
+    import pytest
+
+    for node_id in (
+        "FlashACEMusicFlashAudioLatent",
+        "FlashACEStep10AudioLatent",
+        "FlashACEStep15AudioLatent",
+        "FlashYuE2AudioLatent",
+        "FlashMiniMaxMusic3AudioLatent",
+    ):
+        node_class = NODE_CLASS_MAPPINGS[node_id]
+        with pytest.raises(ValueError):
+            getattr(node_class(), node_class.FUNCTION)(seconds=float("nan"), batch_size=1)
+        with pytest.raises(ValueError):
+            getattr(node_class(), node_class.FUNCTION)(seconds=30.0, batch_size=0)
