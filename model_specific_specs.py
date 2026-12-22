@@ -31,7 +31,7 @@ def _family(family: str, prefix: str, display: str, profile_rows: list[tuple[str
         ("ConditioningStrength", f"Flash{prefix}ConditioningStrength", f"Flash {display} Conditioning Strength", "STRENGTH", "conditioning_strength"),
         ("ReferenceResize", f"Flash{prefix}ReferenceResize", f"Flash {display} Reference Resize", "REFERENCE_RESIZE", "reference_resize"),
         ("ReferenceEncode", f"Flash{prefix}ReferenceEncode", f"Flash {display} Reference Encode", "REFERENCE_ENCODE", "reference_encode"),
-        (("ImageToVideo", f"Flash{prefix}ImageToVideo", f"Flash {display} Image-to-Video Conditioner", "IMAGE_TO_VIDEO", "image_to_video") if family in {"minimax", "wan", "hunyuan", "ltx", "cosmos"} else ("ImageEditCondition", f"Flash{prefix}ImageEditCondition", f"Flash {display} Image Edit Conditioning", "IMAGE_EDIT_ENCODE", "image_edit_encode")),
+        (("ImageToVideo", f"Flash{prefix}ImageToVideo", f"Flash {display} Image-to-Video Conditioner", "H3_IMAGE_TO_VIDEO", "h3_image_to_video") if family == "minimax" else ("ImageToVideo", f"Flash{prefix}ImageToVideo", f"Flash {display} Image-to-Video Conditioner", "IMAGE_TO_VIDEO", "image_to_video") if family in {"wan", "hunyuan", "ltx", "cosmos"} else ("ImageEditCondition", f"Flash{prefix}ImageEditCondition", f"Flash {display} Image Edit Conditioning", "IMAGE_EDIT_ENCODE", "image_edit_encode")),
         ("EmptyLatent", f"Flash{prefix}EmptyLatent", f"Flash {display} Empty Latent", "EMPTY_LATENT", "empty_latent"),
         ("LatentInfo", f"Flash{prefix}LatentInfo", f"Flash {display} Latent Info", "LATENT_INFO", "latent_info"),
         ("LatentWindow", f"Flash{prefix}LatentWindow", f"Flash {display} Latent Window", "LATENT_WINDOW", "latent_window"),
