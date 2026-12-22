@@ -415,6 +415,24 @@ def _copy_conditioning(conditioning: Any, values: dict[str, Any]) -> list:
     return output
 
 
+def _append_conditioning(conditioning: Any, values: dict[str, list[Any]]) -> list:
+    """Append per-item conditioning metadata without sharing lists across entries."""
+    if not isinstance(conditioning, (list, tuple)):
+        raise TypeError("CONDITIONING must be a list of [embedding, metadata] entries.")
+    output = []
+    for item in conditioning:
+        if not isinstance(item, (list, tuple)) or not item or not isinstance(item[0], torch.Tensor):
+            raise ValueError("Each CONDITIONING entry must contain an embedding tensor.")
+        metadata = dict(item[1]) if len(item) > 1 and isinstance(item[1], dict) else {}
+        for key, additions in values.items():
+            existing = metadata.get(key, [])
+            if not isinstance(existing, list):
+                existing = [existing]
+            metadata[key] = existing + list(additions)
+        output.append([item[0], metadata])
+    return output
+
+
 def _family_name(family: str) -> str:
     return MODEL_PROFILES[family]["name"]
 
@@ -1117,7 +1135,10 @@ def execute_model_node(operation: str, family: str, **kw):
             values["clip_vision_output"] = clip_vision_output
 
         ref_image = kw.get("ref_image")
-        if is_wan22 and ref_image is not None:
+        if ref_image is not None and not is_wan22:
+            raise ValueError("ref_image is supported by Wan 2.2 Fun Control; use start_image for Wan 2.1.")
+        pos, neg = _copy_conditioning(pos, values), _copy_conditioning(neg, values)
+        if ref_image is not None:
             ref_latent = _encode_image(
                 vae, _resize_image(ref_image[:1], width, height, "cover")[..., :3]
             )
@@ -1125,19 +1146,8 @@ def execute_model_node(operation: str, family: str, **kw):
                 ref_latent = ref_latent.unsqueeze(2)
             if ref_latent.ndim != 5 or ref_latent.shape[1] != channels:
                 raise ValueError("Wan 2.2 reference-image VAE encoding has an invalid native shape.")
-            existing_refs = []
-            if pos and len(pos[0]) > 1:
-                existing_refs = list(pos[0][1].get("reference_latents", []))
-            positive_refs = existing_refs + [ref_latent]
-            negative_refs = []
-            if neg and len(neg[0]) > 1:
-                negative_refs = list(neg[0][1].get("reference_latents", []))
-            values_positive = dict(values, reference_latents=positive_refs)
-            values_negative = dict(values, reference_latents=negative_refs + [ref_latent])
-            pos = _copy_conditioning(pos, values_positive)
-            neg = _copy_conditioning(neg, values_negative)
-        else:
-            pos, neg = _copy_conditioning(pos, values), _copy_conditioning(neg, values)
+            pos = _append_conditioning(pos, {"reference_latents": [ref_latent]})
+            neg = _append_conditioning(neg, {"reference_latents": [ref_latent]})
 
         if is_wan22:
             # Wan 2.2 uses a 4x-expanded temporal mask and records the channel
