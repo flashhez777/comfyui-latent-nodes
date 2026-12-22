@@ -446,3 +446,17 @@ def test_model_input_is_only_exposed_by_operations_that_use_or_validate_it():
 
     video_inputs = NODE_CLASS_MAPPINGS["FlashHunyuanVideo15ImageToVideo"].INPUT_TYPES()
     assert "model" in video_inputs.get("optional", {})
+
+    for node_id in (
+        "FlashMiniMaxH3HAVPlanner",
+        "FlashMiniMaxH3KeyframeTimeline",
+        "FlashMiniMaxH3ActivationChunkPlanner",
+        "FlashCosmosPredict2FrameGrid",
+        "FlashCosmosMochiFrameGrid",
+        "FlashCosmosCogVideoXFrameGrid",
+    ):
+        inputs = NODE_CLASS_MAPPINGS[node_id].INPUT_TYPES()
+        assert "model" not in inputs["required"]
+        assert "model" not in inputs.get("optional", {})
+
+    assert "model" in NODE_CLASS_MAPPINGS["FlashMiniMaxH3ModelProfile"].INPUT_TYPES()["required"]
