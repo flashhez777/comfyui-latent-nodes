@@ -455,6 +455,20 @@ else:  # pragma: no cover - direct local test import
 NODE_CLASS_MAPPINGS.update(NATIVE_UPDATE_NODE_CLASS_MAPPINGS)
 NODE_DISPLAY_NAME_MAPPINGS.update(NATIVE_UPDATE_NODE_DISPLAY_NAME_MAPPINGS)
 
+if __package__:
+    from .native_latent_nodes import (
+        NODE_CLASS_MAPPINGS as NATIVE_LATENT_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as NATIVE_LATENT_NODE_DISPLAY_NAME_MAPPINGS,
+    )
+else:  # pragma: no cover - direct local test import
+    from native_latent_nodes import (
+        NODE_CLASS_MAPPINGS as NATIVE_LATENT_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as NATIVE_LATENT_NODE_DISPLAY_NAME_MAPPINGS,
+    )
+
+NODE_CLASS_MAPPINGS.update(NATIVE_LATENT_NODE_CLASS_MAPPINGS)
+NODE_DISPLAY_NAME_MAPPINGS.update(NATIVE_LATENT_NODE_DISPLAY_NAME_MAPPINGS)
+
 # Give every registered node a universal passthrough input and output while
 # retaining the original typed ComfyUI ports. LATENT sockets are promoted first
 # and legacy UI labels named "samples" are presented as "latent".
