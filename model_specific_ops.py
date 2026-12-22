@@ -13,8 +13,8 @@ import torch.nn.functional as F
 
 MODEL_PROFILES: dict[str, dict[str, Any]] = {
     "minimax": {
-        "name": "MiniMax H3 / H3 Image / Music 3",
-        "aliases": ("MiniMaxH3", "MiniMaxH3Model", "MiniMaxH3Image", "MiniMaxMusic3"),
+        "name": "MiniMax H3 / H3 Image",
+        "aliases": ("MiniMaxH3", "MiniMaxH3Model", "MiniMaxH3Image"),
         "width": 1344, "height": 768, "width_multiple": 32, "height_multiple": 32,
         "frame_offset": 5, "frame_multiple": 17, "temporal_factor": 17,
         "spatial_token": 32, "latent_channels": 24, "spatial_compression": 16,
@@ -57,8 +57,8 @@ MODEL_PROFILES: dict[str, dict[str, Any]] = {
         "negative_default": "unrequested edits, lost identity, altered text, incorrect object count, inconsistent perspective, artifacts",
     },
     "hunyuan": {
-        "name": "Hunyuan Video / Hunyuan Video 1.5",
-        "aliases": ("HunyuanVideo", "HunyuanVideo15"),
+        "name": "Hunyuan Video / Hunyuan Video 1.5 / Hunyuan Image 2.1",
+        "aliases": ("HunyuanVideo", "HunyuanVideo15", "HunyuanImage21"),
         "width": 1280, "height": 720, "width_multiple": 16, "height_multiple": 16,
         "frame_offset": 1, "frame_multiple": 4, "temporal_factor": 4,
         "spatial_token": 16, "latent_channels": 16, "spatial_compression": 8,
@@ -209,11 +209,60 @@ def model_matches_family(model: Any, family: str) -> bool:
     return any(alias in name for alias in aliases for name in names)
 
 
-def _assert_model_if_connected(model: Any, family: str) -> None:
-    if model is not None and not model_matches_family(model, family):
+def _profile_for_model(family: str, model: Any = None) -> dict[str, Any]:
+    """Resolve geometry variants from ComfyUI's concrete native model class."""
+    profile = dict(MODEL_PROFILES[family])
+    names = _class_names(model) if model is not None else set()
+
+    if family == "minimax" and any("minimaxh3image" in name for name in names):
+        profile.update({
+            "name": "MiniMax H3 Image",
+            "width": 1344, "height": 768,
+            "width_multiple": 32, "height_multiple": 32,
+            "frame_offset": 1, "frame_multiple": 1, "temporal_factor": 1,
+            "spatial_token": 32, "latent_channels": 24, "spatial_compression": 16,
+            "fps": 1, "steps": 1,
+            "prompt_guide": "Describe one still image: subject, composition, visual hierarchy, lighting, materials, palette and exact details to preserve.",
+            "negative_default": "unrequested text, identity drift, malformed anatomy, duplicate objects, distorted perspective, artifacts",
+        })
+    elif family == "hunyuan" and any("hunyuanimage21" in name for name in names):
+        profile.update({
+            "name": "Hunyuan Image 2.1",
+            "width": 2048, "height": 2048,
+            "width_multiple": 32, "height_multiple": 32,
+            "frame_offset": 1, "frame_multiple": 1, "temporal_factor": 1,
+            "spatial_token": 32, "latent_channels": 64, "spatial_compression": 32,
+            "fps": 1,
+        })
+    elif family == "hunyuan" and any("hunyuanvideo15" in name for name in names):
+        profile.update({"latent_channels": 32, "spatial_compression": 16})
+    elif family == "qwen":
+        if any("qwenimage21" in name for name in names):
+            profile.update({"latent_channels": 64, "spatial_compression": 16})
+        elif any("qwenimage" in name for name in names):
+            profile.update({"latent_channels": 16, "spatial_compression": 8})
+    elif family == "wan" and any("wan22" in name for name in names):
+        profile.update({"latent_channels": 48, "spatial_compression": 16})
+    elif family == "flux" and any("flux2" in name or "flux3" in name for name in names):
+        profile.update({"latent_channels": 128, "spatial_compression": 16})
+    return profile
+
+
+def _assert_model_if_connected(model: Any, family: str, operation: str | None = None) -> None:
+    if model is None:
+        return
+    if not model_matches_family(model, family):
         profile = MODEL_PROFILES[family]["name"]
         names = ", ".join(sorted(n.rsplit(".", 1)[-1] for n in _class_names(model))) or type(model).__name__
         raise ValueError(f"Expected a {profile} MODEL, but received: {names}")
+
+    names = _class_names(model)
+    if family == "minimax" and any("minimaxh3image" in name for name in names):
+        if operation in {"h3_image_to_video", "h3_av_plan", "h3_timeline", "h3_audio_guide", "h3_chunk", "image_to_video", "latent_window"}:
+            raise ValueError("MiniMax H3 Image is image-only; connect a MiniMax H3 video model to this video operation.")
+    if family == "hunyuan" and any("hunyuanimage21" in name for name in names):
+        if operation in {"image_to_video", "hunyuan15_i2v", "hunyuan_temporal", "frame_grid", "latent_window"}:
+            raise ValueError("Hunyuan Image 2.1 is image-only; connect a Hunyuan Video model to this video operation.")
 
 
 def _intermediate_device():
@@ -362,6 +411,9 @@ def _video_latent_shape(family: str, width: int, height: int, frames: int, batch
         else:
             channels, compression = 16, 8
     elif family == "wan":
+        model_names = _class_names(model) if model is not None else set()
+        if any("wan22" in name for name in model_names) and vae is None:
+            channels, compression = 48, 16
         temporal = ((aligned - 1) // 4) + 1
     elif family == "cosmos":
         names = _class_names(model) if model is not None else set()
@@ -399,18 +451,28 @@ def _build_video_latent(family: str, width: int, height: int, frames: int, batch
 def _build_empty_latent(family: str, width: int, height: int, frames: int, batch_size: int, vae: Any = None, model: Any = None) -> dict[str, Any]:
     if not 1 <= int(batch_size) <= 128:
         raise ValueError("batch_size must be between 1 and 128.")
-    profile = MODEL_PROFILES[family]
+    profile = _profile_for_model(family, model)
     width, height = _align_resolution(width, height, profile)
+    names = _class_names(model) if model is not None else set()
     if family == "minimax":
-        if not 1 <= int(batch_size) <= 128:
-            raise ValueError("batch_size must be between 1 and 128.")
-        # Match ComfyUI's native MiniMax H3 nested (video + audio) representation.
+        if any("minimaxh3image" in name for name in names):
+            if int(batch_size) != 1:
+                raise ValueError("MiniMax H3 Image currently requires batch_size=1.")
+            # Native H3 Image uses the H3 video latent format with one temporal slice,
+            # but has no audio stream and must not receive the H3 NestedTensor AV pair.
+            samples = torch.zeros((1, 24, 1, height // 16, width // 16), device=_intermediate_device())
+            return {"samples": samples, "type": "video", "downscale_ratio_spacial": 16, "downscale_ratio_temporal": 4}
+        if int(batch_size) != 1:
+            raise ValueError("MiniMax H3 native AV latent currently requires batch_size=1.")
         from comfy.nested_tensor import NestedTensor
         aligned, video_t, _, _ = _frame_grid(frames, 24.0, profile)
         audio_t = round(aligned / 24.0 * 40.0)
         video = torch.zeros((batch_size, 24, video_t, height // 16, width // 16), device=_intermediate_device())
         audio = torch.zeros((batch_size, 32, 2, audio_t), device=_intermediate_device())
         return {"samples": NestedTensor((video, audio))}
+    if family == "hunyuan" and any("hunyuanimage21" in name for name in names):
+        samples = torch.zeros((batch_size, 64, height // 32, width // 32), device=_intermediate_device())
+        return {"samples": samples, "type": "image", "downscale_ratio_spacial": 32}
     if family == "flux":
         # FLUX.2 / FLUX.3 use a different latent grid from FLUX.1.
         model_names = _class_names(model) if model is not None else set()
@@ -583,9 +645,9 @@ def _flux2_sigmas(steps: int, width: int, height: int) -> torch.Tensor:
 
 
 def execute_model_node(operation: str, family: str, **kw):
-    profile = MODEL_PROFILES[family]
+    profile = _profile_for_model(family, kw.get("model"))
     if "model" in kw and operation != "model_check":
-        _assert_model_if_connected(kw["model"], family)
+        _assert_model_if_connected(kw["model"], family, operation)
 
     if operation == "model_check":
         model = kw["model"]
