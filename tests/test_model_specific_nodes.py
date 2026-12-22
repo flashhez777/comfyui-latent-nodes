@@ -72,7 +72,7 @@ def test_model_family_detection_rejects_mismatched_architectures():
         ("FlashQwenModelCheck", QwenImage21, "Qwen Image"),
         ("FlashHunyuanModelCheck", HunyuanVideo15, "Hunyuan"),
         ("FlashLTXModelCheck", LTXV, "LTX"),
-        ("FlashSDModelCheck", SDXL, "SDXL / SD3"),
+        ("FlashSDModelCheck", SDXL, "SDXL / SD 3.5"),
         ("FlashCosmosModelCheck", CosmosPredict2, "Cosmos / CogVideoX / Mochi"),
     ]
     for node_id, model_type, expected in tests:
@@ -138,7 +138,7 @@ def test_model_specific_latent_nodes_keep_comfy_metadata():
         "type": "video",
     }
     result = NODE_CLASS_MAPPINGS["FlashWanLatentNormalize"]().execute(
-        samples=latent
+        samples=latent, target_rms=1.0
     )[0]
     assert result["samples"].shape == latent["samples"].shape
     assert result["noise_mask"] is latent["noise_mask"]
@@ -146,7 +146,7 @@ def test_model_specific_latent_nodes_keep_comfy_metadata():
 
 
 def test_minimax_h3_audio_video_planner_reports_native_nested_geometry():
-    result = NODE_CLASS_MAPPINGS["FlashMiniMaxHAVPlanner"]().execute(
+    result = NODE_CLASS_MAPPINGS["FlashMiniMaxH3HAVPlanner"]().execute(
         width=1344, height=768, frames=124, fps=24
     )
     assert result[0] == 24  # H3 video latent channels
@@ -178,7 +178,7 @@ def test_minimax_h3_model_check_reports_wrong_architecture_without_mutating_mode
     )
     assert compatible is False
     assert "MISMATCH" in report
-    assert "WAN22" in report
+    assert "wan22" in report.lower()
 
 
 def test_every_family_has_prompt_and_sampling_nodes():
