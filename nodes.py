@@ -422,3 +422,26 @@ else:  # pragma: no cover - direct local test import
 
 NODE_CLASS_MAPPINGS.update(MODEL_NODE_CLASS_MAPPINGS)
 NODE_DISPLAY_NAME_MAPPINGS.update(MODEL_NODE_DISPLAY_NAME_MAPPINGS)
+
+# Dedicated model-family optimizers.
+if __package__:
+    from .model_optimizers import (
+        NODE_CLASS_MAPPINGS as MODEL_OPTIMIZER_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as MODEL_OPTIMIZER_DISPLAY_NAME_MAPPINGS,
+    )
+    from .universal_io import apply_universal_io
+else:  # pragma: no cover - direct local test import
+    from model_optimizers import (
+        NODE_CLASS_MAPPINGS as MODEL_OPTIMIZER_NODE_CLASS_MAPPINGS,
+        NODE_DISPLAY_NAME_MAPPINGS as MODEL_OPTIMIZER_DISPLAY_NAME_MAPPINGS,
+    )
+    from universal_io import apply_universal_io
+
+NODE_CLASS_MAPPINGS.update(MODEL_OPTIMIZER_NODE_CLASS_MAPPINGS)
+NODE_DISPLAY_NAME_MAPPINGS.update(MODEL_OPTIMIZER_DISPLAY_NAME_MAPPINGS)
+
+# Give every registered node a universal passthrough input and output while
+# retaining the original typed ComfyUI ports. LATENT sockets are promoted first
+# and legacy UI labels named "samples" are presented as "latent".
+apply_universal_io(NODE_CLASS_MAPPINGS)
+
