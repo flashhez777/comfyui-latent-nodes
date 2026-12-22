@@ -209,8 +209,72 @@ def model_matches_family(model: Any, family: str) -> bool:
     return any(alias in name for alias in aliases for name in names)
 
 
+NATIVE_EMPTY_LATENT_VARIANTS = {
+    # These current native ComfyUI models have conventional 2D image latents
+    # compatible with the FLUX-family Empty Latent operation. They are only
+    # accepted on that operation; they are not treated as FLUX samplers/models.
+    "flux": (
+        "zimage", "pixelditt2i", "pid", "hidreamo1", "sensenovau15",
+        "chroma", "omnigen2", "boogu", "ideogram4", "mossimage",
+        "fibo2", "mageflow", "kandinsky5image", "longcatimage", "ernieimage",
+    ),
+    # These use ordinary 3D video latents and expose their native format in
+    # ComfyUI's ModelPatcher latent_format object.
+    "wan": ("pan2", "seedvr2"),
+    "hunyuan": ("kandinsky5",),
+}
+
+
+def _native_empty_latent_variant_family(model: Any) -> str | None:
+    names = _class_names(model)
+    if not names or any("mingimage" in name for name in names):
+        # MingImage's 3D image latent requires its own temporal semantics; it
+        # must not be mistaken for a conventional 2D Z-Image latent.
+        return None
+    if any("kandinsky5image" in name for name in names):
+        return "flux"
+    for family, aliases in NATIVE_EMPTY_LATENT_VARIANTS.items():
+        if any(alias in name for alias in aliases for name in names):
+            return family
+    return None
+
+
+def _native_latent_metadata(model: Any) -> dict[str, Any] | None:
+    """Read the actual native ComfyUI latent_format contract when available."""
+    if model is None:
+        return None
+    candidates = []
+    getter = getattr(model, "get_model_object", None)
+    if callable(getter):
+        try:
+            candidates.append(getter("latent_format"))
+        except Exception:
+            pass
+    for obj in _model_objects(model):
+        latent_format = getattr(obj, "latent_format", None)
+        if latent_format is not None:
+            candidates.append(latent_format)
+    for latent_format in candidates:
+        try:
+            channels = int(getattr(latent_format, "latent_channels"))
+            dimensions = int(getattr(latent_format, "latent_dimensions", 2))
+            spatial = int(getattr(latent_format, "spacial_downscale_ratio", 8))
+            temporal = int(getattr(latent_format, "temporal_downscale_ratio", 1))
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            continue
+        if channels > 0 and dimensions in (1, 2, 3) and spatial > 0 and temporal > 0:
+            return {
+                "channels": channels,
+                "dimensions": dimensions,
+                "spatial_compression": spatial,
+                "temporal_factor": temporal,
+                "format_name": type(latent_format).__name__,
+            }
+    return None
+
+
 def _profile_for_model(family: str, model: Any = None) -> dict[str, Any]:
-    """Resolve geometry variants from ComfyUI's concrete native model class."""
+    """Resolve the current model's native geometry, retaining safe family defaults."""
     profile = dict(MODEL_PROFILES[family])
     names = _class_names(model) if model is not None else set()
 
@@ -243,15 +307,49 @@ def _profile_for_model(family: str, model: Any = None) -> dict[str, Any]:
             profile.update({"latent_channels": 16, "spatial_compression": 8})
     elif family == "wan" and any("wan22" in name for name in names):
         profile.update({"latent_channels": 48, "spatial_compression": 16})
-    elif family == "flux" and any("flux2" in name or "flux3" in name for name in names):
+    elif family == "flux" and any("flux2" in name or "flux3" in name or "ideogram4" in name or "mossimage" in name or "fibo2" in name or "mageflow" in name or "ernieimage" in name for name in names):
         profile.update({"latent_channels": 128, "spatial_compression": 16})
+    elif family == "flux" and any("zimagepixelspace" in name or "pixelditt2i" in name or "hidreamo1" in name or "sensenovau15" in name or "chromaradiance" in name or "pid" in name for name in names):
+        profile.update({"latent_channels": 3, "spatial_compression": 1})
+    elif family == "flux" and any(alias in name for alias in ("zimage", "chroma", "omnigen2", "boogu", "kandinsky5image", "longcatimage") for name in names):
+        profile.update({"latent_channels": 16, "spatial_compression": 8})
+    elif family == "wan" and any("pan2" in name for name in names):
+        profile.update({"name": "PAN 2", "latent_channels": 48, "spatial_compression": 16, "temporal_factor": 4, "frame_offset": 1, "frame_multiple": 4})
+    elif family == "wan" and any("seedvr2" in name for name in names):
+        profile.update({"name": "SeedVR2", "latent_channels": 16, "spatial_compression": 8, "temporal_factor": 1, "frame_offset": 1, "frame_multiple": 1})
+    elif family == "hunyuan" and any("kandinsky5" in name for name in names):
+        profile.update({"name": "Kandinsky 5 Video", "latent_channels": 16, "spatial_compression": 8, "temporal_factor": 4, "frame_offset": 1, "frame_multiple": 4})
+
+    native = _native_latent_metadata(model)
+    if native is not None:
+        # Qwen Image reuses the Wan21 format class despite producing a 2D
+        # image latent; keep its explicit native model-class override above.
+        if family in {"flux", "sd"} and native["dimensions"] == 2:
+            profile.update({
+                "latent_channels": native["channels"],
+                "spatial_compression": native["spatial_compression"],
+                "temporal_factor": 1,
+                "frame_offset": 1,
+                "frame_multiple": 1,
+            })
+        elif family in {"wan", "hunyuan", "ltx", "cosmos"} and native["dimensions"] == 3:
+            profile.update({
+                "latent_channels": native["channels"],
+                "spatial_compression": native["spatial_compression"],
+                "temporal_factor": native["temporal_factor"],
+                "frame_offset": 1,
+                "frame_multiple": max(1, native["temporal_factor"]),
+            })
     return profile
 
 
 def _assert_model_if_connected(model: Any, family: str, operation: str | None = None) -> None:
     if model is None:
         return
-    if not model_matches_family(model, family):
+    native_variant_family = _native_empty_latent_variant_family(model)
+    if not model_matches_family(model, family) and not (
+        operation == "empty_latent" and native_variant_family == family
+    ):
         profile = MODEL_PROFILES[family]["name"]
         names = ", ".join(sorted(n.rsplit(".", 1)[-1] for n in _class_names(model))) or type(model).__name__
         raise ValueError(f"Expected a {profile} MODEL, but received: {names}")
@@ -263,7 +361,6 @@ def _assert_model_if_connected(model: Any, family: str, operation: str | None = 
     if family == "hunyuan" and any("hunyuanimage21" in name for name in names):
         if operation in {"image_to_video", "hunyuan15_i2v", "hunyuan_temporal", "frame_grid", "latent_window"}:
             raise ValueError("Hunyuan Image 2.1 is image-only; connect a Hunyuan Video model to this video operation.")
-
 
 def _intermediate_device():
     try:
