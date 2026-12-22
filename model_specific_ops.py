@@ -885,15 +885,17 @@ def execute_model_node(operation: str, family: str, **kw):
         return (rows, f"MiniMax H3 activation chunk: {rows} rows; estimated free VRAM={free} MiB; reserve={reserve} MiB. This sets a processing chunk recommendation, not a total VRAM cap.")
     if operation == "music3_audio":
         seconds, batch = float(kw["seconds"]), int(kw["batch_size"])
-        if not 0.04 <= seconds <= 240.0 or not 1 <= batch <= 128:
-            raise ValueError("MiniMax Music 3 duration/batch is outside supported limits.")
+        if not math.isfinite(seconds) or not 0.04 <= seconds <= 360.0 or not 1 <= batch <= 4096:
+            raise ValueError("MiniMax Music 3 duration must be 0.04..360 seconds and batch_size 1..4096.")
         try:
             from comfy.ldm.minimax_music.ar import AUDIO_FRAMES_PER_SECOND, MAX_AUDIO_FRAMES
             from comfy.ldm.minimax_music.dit import latent_length
             audio_frames = min(MAX_AUDIO_FRAMES, max(1, round(seconds * AUDIO_FRAMES_PER_SECOND)))
             length = latent_length(audio_frames)
-        except Exception:
-            AUDIO_FRAMES_PER_SECOND, audio_frames, length = 50, round(seconds * 50), round(seconds * 50)
+        except ImportError:
+            AUDIO_FRAMES_PER_SECOND = 25
+            audio_frames = min(9000, max(1, round(seconds * AUDIO_FRAMES_PER_SECOND)))
+            length = max(1, int(audio_frames * 44100 / 24000 * 960 / 512))
         samples = torch.zeros((batch, 128, length), device=_intermediate_device(), dtype=torch.float32)
         return ({"samples": samples, "type": "audio", "downscale_ratio_temporal": 512}, length / AUDIO_FRAMES_PER_SECOND, f"MiniMax Music 3 audio latent: [B,128,{length}], {audio_frames} acoustic frames, {length / AUDIO_FRAMES_PER_SECOND:.2f} seconds. Native model code determines the compressed latent length.")
 
