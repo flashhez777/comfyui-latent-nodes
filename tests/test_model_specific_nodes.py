@@ -669,8 +669,14 @@ def test_wan21_fun_control_matches_current_concat_latent_and_clip_vision_contrac
 def test_wan22_fun_control_uses_native_mask_index_and_reference_latents():
     node_class = NODE_CLASS_MAPPINGS["FlashWanFunControl"]
     result = getattr(node_class(), node_class.FUNCTION)(
-        positive=[[torch.zeros((1, 1, 8)), {}]],
-        negative=[[torch.zeros((1, 1, 8)), {}]],
+        positive=[
+            [torch.zeros((1, 1, 8)), {}],
+            [torch.ones((1, 1, 8)), {"reference_latents": [torch.full((1, 48, 1, 8, 8), 0.1)]}],
+        ],
+        negative=[
+            [torch.zeros((1, 1, 8)), {}],
+            [torch.ones((1, 1, 8)), {"reference_latents": [torch.full((1, 48, 1, 8, 8), 0.2)]}],
+        ],
         vae=_NativeWanControlVAE(48, 16),
         width=128,
         height=128,
@@ -690,6 +696,11 @@ def test_wan22_fun_control_uses_native_mask_index_and_reference_latents():
     assert metadata["concat_mask_index"] == 48
     assert len(metadata["reference_latents"]) == 1
     assert metadata["reference_latents"][0].shape == (1, 48, 1, 8, 8)
+    assert len(positive[1][1]["reference_latents"]) == 2
+    assert torch.all(positive[1][1]["reference_latents"][0] == 0.1)
+    assert torch.all(positive[1][1]["reference_latents"][1] == metadata["reference_latents"][0])
+    assert len(negative[1][1]["reference_latents"]) == 2
+    assert torch.all(negative[1][1]["reference_latents"][0] == 0.2)
     assert "concat_mask" in negative[0][1]
     assert universal == "wan22-passthrough"
 
