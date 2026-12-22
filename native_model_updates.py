@@ -308,7 +308,7 @@ NODE_CLASS_MAPPINGS = {
     "FlashYuE2AudioLatent": FlashYuE2AudioLatent,
     "FlashMiniMaxMusic3AudioLatent": FlashMiniMaxMusic3AudioLatent,
     "FlashKandinskyImageSRScheduler": FlashKandinskyImageSRScheduler,
-    "FlashYuE2EncodeAceMusicFlashCodes": FlashYuE2EncodeAceMusicFlashCodes,
+    "FlashYuE2EncodeAceMusicFlashCodes": FlashYuE2EncodeAceMusicFlashAudioCodes,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
