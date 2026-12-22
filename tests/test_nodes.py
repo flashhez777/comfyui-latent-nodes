@@ -2,7 +2,7 @@ from nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 
 
 def test_all_nodes_are_registered_with_display_names():
-    assert len(NODE_CLASS_MAPPINGS) == 247
+    assert len(NODE_CLASS_MAPPINGS) == 248
     assert set(NODE_CLASS_MAPPINGS) == set(NODE_DISPLAY_NAME_MAPPINGS)
 
 
@@ -230,7 +230,7 @@ def test_all_native_audio_latent_adapters_match_comfyui_tensor_contracts():
         ("FlashYuE2AudioLatent", 1, {"seconds": 4.0, "batch_size": 1}, (1, 64, 100), 1920),
         ("FlashMiniMaxMusic3AudioLatent", 1, {"seconds": 4.0, "batch_size": 1}, (1, 128, 344), 512),
     ]
-    for node_id, expected_outputs, kwargs, expected_shape, temporal_ratio in cases:
+    for node_id, _expected_outputs, kwargs, expected_shape, temporal_ratio in cases:
         node_class = NODE_CLASS_MAPPINGS[node_id]
         result = getattr(node_class(), node_class.FUNCTION)(
             **kwargs, universal_input="native-audio"
@@ -262,3 +262,92 @@ def test_audio_latent_adapters_reject_invalid_durations_and_batch_sizes():
             getattr(node_class(), node_class.FUNCTION)(seconds=float("nan"), batch_size=1)
         with pytest.raises(ValueError):
             getattr(node_class(), node_class.FUNCTION)(seconds=30.0, batch_size=0)
+
+
+
+class _NativeFormatForTest:
+    def __init__(self, channels, dimensions, spatial, temporal, name):
+        self.latent_channels = channels
+        self.latent_dimensions = dimensions
+        self.spacial_downscale_ratio = spatial
+        self.temporal_downscale_ratio = temporal
+        self.format_name = name
+
+
+class _NativeModelForTest:
+    def __init__(self, model_name, latent_format):
+        self.diffusion_model = type("DiffusionModel", (), {})()
+        self.model_config = type(model_name, (), {})()
+        self.latent_format = latent_format
+
+    def get_model_object(self, name):
+        if name == "diffusion_model":
+            return self.diffusion_model
+        if name == "model_config":
+            return self.model_config
+        if name == "latent_format":
+            return self.latent_format
+        raise AttributeError(name)
+
+
+def test_native_model_empty_latent_reads_native_2d_and_3d_comfyui_metadata():
+    node_class = NODE_CLASS_MAPPINGS["FlashNativeModelEmptyLatent"]
+    node = node_class()
+
+    image_model = _NativeModelForTest(
+        "Ideogram46",
+        _NativeFormatForTest(128, 2, 16, 1, "Ideogram46"),
+    )
+    image, channels, dimensions, spatial, temporal, report, universal = getattr(
+        node, node_class.FUNCTION
+    )(
+        model=image_model, width=128, height=128, frames=81,
+        batch_size=2, universal_input="image-path",
+    )
+    assert image["samples"].shape == (2, 128, 8, 8)
+    assert image["type"] == "image"
+    assert (channels, dimensions, spatial, temporal) == (128, 2, 16, 1)
+    assert "frames is ignored" in report
+    assert universal == "image-path"
+
+    video_model = _NativeModelForTest(
+        "PAN2",
+        _NativeFormatForTest(48, 3, 16, 4, "Wan22"),
+    )
+    video, channels, dimensions, spatial, temporal, report, universal = getattr(
+        node, node_class.FUNCTION
+    )(
+        model=video_model, width=128, height=128, frames=5,
+        batch_size=1, universal_input="video-path",
+    )
+    assert video["samples"].shape == (1, 48, 2, 8, 8)
+    assert video["type"] == "video"
+    assert (channels, dimensions, spatial, temporal) == (48, 3, 16, 4)
+    assert "5 requested frames -> 5 aligned frames" in report
+    assert universal == "video-path"
+
+
+def test_native_model_empty_latent_rejects_audio_nested_and_structured_formats():
+    import pytest
+
+    node_class = NODE_CLASS_MAPPINGS["FlashNativeModelEmptyLatent"]
+    node = node_class()
+    unsupported = (
+        _NativeModelForTest(
+            "AceMusicFlash",
+            _NativeFormatForTest(128, 1, 1, 1920, "AceMusicFlash"),
+        ),
+        _NativeModelForTest(
+            "MiniMaxH3",
+            _NativeFormatForTest(24, 3, 16, 4, "MiniMaxH3AV"),
+        ),
+        _NativeModelForTest(
+            "Trellis2",
+            _NativeFormatForTest(32, 3, 1, 1, "Trellis2"),
+        ),
+    )
+    for model in unsupported:
+        with pytest.raises(ValueError):
+            getattr(node, node_class.FUNCTION)(
+                model=model, width=128, height=128, frames=5, batch_size=1
+            )
