@@ -473,6 +473,17 @@ def _image_to_video(family: str, **kw):
     frames = int(kw["frames"])
     batch = int(kw["batch_size"])
     start_image, last_image = kw.get("start_image"), kw.get("last_image")
+    model = kw.get("model")
+    frame_profile = MODEL_PROFILES[family]
+    if family == "cosmos" and model is not None:
+        names = _class_names(model)
+        if any("mochi" in name for name in names):
+            frame_profile = dict(frame_profile, frame_multiple=6)
+        elif any("cogvideox" in name or "cosmospredict2" in name for name in names):
+            frame_profile = dict(frame_profile, frame_multiple=4)
+    aligned, temporal, _, _ = _frame_grid(
+        frames, float(MODEL_PROFILES[family]["fps"]), frame_profile
+    )
     if family == "minimax":
         from comfy.nested_tensor import NestedTensor
         aligned, video_t, _, _ = _frame_grid(frames, 24.0, MODEL_PROFILES[family])
@@ -491,7 +502,6 @@ def _image_to_video(family: str, **kw):
 
     latent = _build_video_latent(family, width, height, frames, batch, vae, kw.get("model"))
     if family == "wan":
-        aligned, temporal, _, _ = _frame_grid(frames, float(MODEL_PROFILES[family]["fps"]), MODEL_PROFILES[family])
         if start_image is not None:
             start = _resize_image(start_image[:max(1, min(start_image.shape[0], aligned))], width, height, "cover")
             padded = torch.full((aligned, height, width, 3), 0.5, dtype=start.dtype, device=start.device)
@@ -826,11 +836,7 @@ def execute_model_node(operation: str, family: str, **kw):
         width, height = _align_resolution(kw["width"], kw["height"], profile)
         frames = int(kw["frames"])
         aligned, temporal, _, _ = _frame_grid(frames, 16.0, profile)
-        model_names = _class_names(model) if model is not None else set()
-        if any("mochi" in name for name in model_names):
-            channels, compression = 12, 8
-        else:
-            channels, compression = _latent_channels(vae, profile), _spatial_compression(vae, profile)
+        channels, compression = _latent_channels(vae, profile), _spatial_compression(vae, profile)
         latent = torch.zeros((int(kw["batch_size"]), channels, temporal, height // compression, width // compression), device=_intermediate_device())
         control_video = kw.get("control_video")
         start_image = kw.get("start_image")
