@@ -36,7 +36,7 @@ MODEL_PROFILES: dict[str, dict[str, Any]] = {
     },
     "flux": {
         "name": "FLUX.1 / FLUX.2 / FLUX.3 / Kontext",
-        "aliases": ("Flux", "Flux2", "Flux3", "LongCatImage", "Chroma"),
+        "aliases": ("Flux", "Flux2", "Flux3"),
         "width": 1024, "height": 1024, "width_multiple": 16, "height_multiple": 16,
         "frame_offset": 1, "frame_multiple": 1, "temporal_factor": 1,
         "spatial_token": 16, "latent_channels": 16, "spatial_compression": 8,
@@ -47,7 +47,7 @@ MODEL_PROFILES: dict[str, dict[str, Any]] = {
     },
     "qwen": {
         "name": "Qwen Image / Qwen Image Edit / Qwen Image 2.1",
-        "aliases": ("QwenImage", "QwenImage21", "MageFlow"),
+        "aliases": ("QwenImage", "QwenImage21"),
         "width": 1024, "height": 1024, "width_multiple": 32, "height_multiple": 32,
         "frame_offset": 1, "frame_multiple": 1, "temporal_factor": 1,
         "spatial_token": 16, "latent_channels": 64, "spatial_compression": 16,
@@ -57,8 +57,8 @@ MODEL_PROFILES: dict[str, dict[str, Any]] = {
         "negative_default": "unrequested edits, lost identity, altered text, incorrect object count, inconsistent perspective, artifacts",
     },
     "hunyuan": {
-        "name": "Hunyuan Video / Hunyuan Video 1.5 / Hunyuan Image 2.1",
-        "aliases": ("HunyuanVideo", "HunyuanVideo15", "HunyuanImage21", "HunyuanDiT"),
+        "name": "Hunyuan Video / Hunyuan Video 1.5",
+        "aliases": ("HunyuanVideo", "HunyuanVideo15"),
         "width": 1280, "height": 720, "width_multiple": 16, "height_multiple": 16,
         "frame_offset": 1, "frame_multiple": 4, "temporal_factor": 4,
         "spatial_token": 16, "latent_channels": 16, "spatial_compression": 8,
@@ -80,7 +80,7 @@ MODEL_PROFILES: dict[str, dict[str, Any]] = {
     },
     "sd": {
         "name": "SDXL / SD 3.5",
-        "aliases": ("SDXL", "SD3", "SD15", "SDXLRefiner", "StableCascade_C"),
+        "aliases": ("SDXL", "SD3", "SD15", "SDXLRefiner"),
         "width": 1024, "height": 1024, "width_multiple": 8, "height_multiple": 8,
         "frame_offset": 1, "frame_multiple": 1, "temporal_factor": 1,
         "spatial_token": 16, "latent_channels": 4, "spatial_compression": 8,
