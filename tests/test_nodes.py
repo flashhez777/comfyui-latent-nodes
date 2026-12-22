@@ -2,7 +2,7 @@ from nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 
 
 def test_all_nodes_are_registered_with_display_names():
-    assert len(NODE_CLASS_MAPPINGS) == 248
+    assert len(NODE_CLASS_MAPPINGS) == 250
     assert set(NODE_CLASS_MAPPINGS) == set(NODE_DISPLAY_NAME_MAPPINGS)
 
 
@@ -375,3 +375,95 @@ def test_native_model_empty_latent_aligns_canvas_to_spatial_compression():
     )
     assert latent["samples"].shape == (1, 16, 9, 9)
     assert "aligned canvas=144x144" in report
+
+
+
+def test_comfyui_050_kandinsky_imagesr_scheduler_matches_native_sigma_curve():
+    import torch
+
+    node_class = NODE_CLASS_MAPPINGS["FlashKandinskyImageSRScheduler"]
+    node = node_class()
+    cases = (
+        (1.0, 0.0, 0.005),
+        (2.0, 0.0, 0.07),
+        (4.0, 8.0, 0.38),
+    )
+    for scale, creativity, expected_sigma in cases:
+        sigmas, passthrough = getattr(node, node_class.FUNCTION)(
+            scale=scale,
+            creativity=creativity,
+            universal_input="imagesr",
+        )
+        torch.testing.assert_close(
+            sigmas,
+            torch.tensor([expected_sigma, 0.0], dtype=torch.float32),
+        )
+        assert passthrough == "imagesr"
+
+
+def test_comfyui_050_yue2_encoder_accepts_ace_music_flash_audio_codes():
+    import torch
+
+    class FakeYuE2Clip:
+        def __init__(self):
+            self.received = None
+
+        def tokenize(self, style, *, lyrics, cot, audio_codes):
+            self.received = {
+                "style": style,
+                "lyrics": lyrics,
+                "cot": cot,
+                "audio_codes": audio_codes,
+            }
+            return {"semantic": torch.ones((1, 4), dtype=torch.long)}
+
+        def encode_from_tokens_scheduled(self, tokens):
+            assert "semantic" in tokens
+            return [[torch.zeros((1, 75, 8)), {"yue2_frames": 75}]]
+
+    clip = FakeYuE2Clip()
+    conditioning = [[
+        torch.zeros((1, 4, 8)),
+        {"audio_codes": torch.tensor([[11, 22, 33, 44]])},
+    ]]
+    node_class = NODE_CLASS_MAPPINGS["FlashYuE2EncodeAceMusicFlashCodes"]
+    encoded, seconds, passthrough = getattr(node_class(), node_class.FUNCTION)(
+        clip=clip,
+        conditioning=conditioning,
+        style="cinematic orchestral",
+        lyrics="test lyrics",
+        universal_input="audio-bridge",
+    )
+
+    assert clip.received == {
+        "style": "cinematic orchestral",
+        "lyrics": "test lyrics",
+        "cot": "off",
+        "audio_codes": [11, 22, 33, 44],
+    }
+    assert encoded[0][1]["yue2_frames"] == 75
+    assert seconds == 3.0
+    assert passthrough == "audio-bridge"
+
+
+def test_native_empty_latent_supports_comfyui_050_kandinsky_imagesr_format():
+    node_class = NODE_CLASS_MAPPINGS["FlashNativeModelEmptyLatent"]
+    model = _NativeModelForTest(
+        "KandinskyImageSR",
+        _NativeFormatForTest(16, 2, 8, 1, "KandinskyImageSR"),
+    )
+    latent, channels, dimensions, spatial, temporal, report, passthrough = (
+        getattr(node_class(), node_class.FUNCTION)(
+            model=model,
+            width=1024,
+            height=1024,
+            frames=1,
+            batch_size=1,
+            universal_input="kandinsky-imagesr",
+        )
+    )
+    assert latent["samples"].shape == (1, 16, 128, 128)
+    assert latent["type"] == "image"
+    assert (channels, dimensions, spatial, temporal) == (16, 2, 8, 1)
+    assert "KandinskyImageSR" in report
+    assert passthrough == "kandinsky-imagesr"
