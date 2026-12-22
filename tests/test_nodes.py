@@ -199,8 +199,9 @@ def test_flash_chunk_size_tuner_is_registered_as_a_comfyui_node():
 
 
 def test_ace_music_flash_audio_latent_matches_native_comfyui_contract():
-    node = NODE_CLASS_MAPPINGS["FlashACEMusicFlashAudioLatent"]()
-    latent, duration, report, universal = node.create(
+    node_class = NODE_CLASS_MAPPINGS["FlashACEMusicFlashAudioLatent"]
+    node = node_class()
+    latent, duration, report, universal = getattr(node, node_class.FUNCTION)(
         seconds=30.0, batch_size=2, universal_input="roundtrip"
     )
     assert latent["samples"].shape == (2, 128, 750)
