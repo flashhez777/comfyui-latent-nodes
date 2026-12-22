@@ -110,6 +110,18 @@ _family("cosmos", "Cosmos", "Cosmos / CogVideoX / Mochi", [
 ])
 
 
+# MODEL sockets are meaningful only on operations that inspect a loaded
+# architecture, use its latent geometry, or explicitly route/condition a model.
+# Do not expose a decorative MODEL port on pure prompt, sizing or utility nodes.
+MODEL_AWARE_OPERATIONS = {
+    "resolution_plan", "frame_grid", "token_budget", "memory_plan",
+    "empty_latent", "image_to_video", "h3_image_to_video",
+    "h3_av_plan", "h3_timeline", "h3_audio_guide", "h3_chunk",
+    "hunyuan15_i2v", "hunyuan_temporal",
+    "cosmos_grid", "mochi_grid", "cog_grid", "cosmos_i2v",
+}
+
+
 def _make_node(spec: tuple[str, str, str, str, str]):
     family, node_id, title, schema, operation = spec
     required, return_types, return_names, optional = SCHEMAS[schema]
@@ -145,7 +157,7 @@ def _make_node(spec: tuple[str, str, str, str, str]):
             options = dict(required_inputs["fps"][1])
             options.update({"default": float(profile["fps"])})
             required_inputs["fps"] = (required_inputs["fps"][0], options)
-        if "model" not in required_inputs and "model" not in optional_inputs and schema not in {"MODEL_CHECK", "MODEL_PROFILE", "MODEL_ROUTER", "MODEL_SWITCH", "SD_REF_SWITCH"}:
+        if operation in MODEL_AWARE_OPERATIONS and "model" not in required_inputs and "model" not in optional_inputs:
             optional_inputs["model"] = ("MODEL",)
 
         # Keep LATENT sockets at the top of the left-hand input list. The public
