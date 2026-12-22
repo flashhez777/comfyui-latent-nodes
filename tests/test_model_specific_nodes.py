@@ -188,3 +188,59 @@ def test_every_family_has_prompt_and_sampling_nodes():
         assert any("Prompt" in node_id for node_id in ids)
         assert any("Sampling" in node_id for node_id in ids)
         assert any("Resolution" in node_id or "FrameGrid" in node_id for node_id in ids)
+
+
+
+def test_minimax_h3_image_to_video_uses_native_prompt_and_nested_av_contract():
+    node = NODE_CLASS_MAPPINGS["FlashMiniMaxH3ImageToVideo"]
+    required = node.INPUT_TYPES()["required"]
+    assert {"clip", "vae", "prompt", "width", "height", "frames"} <= set(required)
+    assert "negative" not in required
+    assert node.RETURN_TYPES == ("CONDITIONING", "LATENT")
+    assert node.RETURN_NAMES == ("positive", "latent")
+
+
+def test_flux2_empty_latent_uses_native_128_channel_sixteenth_scale():
+    node = NODE_CLASS_MAPPINGS["FlashFluxEmptyLatent"]
+    latent = node.execute(
+        width=1024, height=1024, frames=1, batch_size=1,
+        model=ModelPatcherStub(Flux2()),
+    )[0]
+    assert latent["samples"].shape == (1, 128, 64, 64)
+    assert latent["type"] == "image"
+
+
+def test_hunyuan_video_15_empty_latent_uses_32_channels_and_sixteenth_scale():
+    node = NODE_CLASS_MAPPINGS["FlashHunyuanEmptyLatent"]
+    latent = node.execute(
+        width=128, height=128, frames=5, batch_size=1,
+        model=ModelPatcherStub(HunyuanVideo15()),
+    )[0]
+    assert latent["samples"].shape == (1, 32, 2, 8, 8)
+    assert latent["downscale_ratio_spacial"] == 16
+
+
+def test_qwen_image_21_empty_latent_uses_native_64_channel_grid():
+    node = NODE_CLASS_MAPPINGS["FlashQwenEmptyLatent"]
+    latent = node.execute(
+        width=1024, height=1024, frames=1, batch_size=1,
+        model=ModelPatcherStub(QwenImage21()),
+    )[0]
+    assert latent["samples"].shape == (1, 64, 64, 64)
+
+
+def test_sd3_empty_latent_uses_16_channels_at_eightfold_spatial_compression():
+    class SD3:
+        pass
+    node = NODE_CLASS_MAPPINGS["FlashSDEmptyLatent"]
+    latent = node.execute(
+        width=1024, height=1024, frames=1, batch_size=1,
+        model=ModelPatcherStub(SD3()),
+    )[0]
+    assert latent["samples"].shape == (1, 16, 128, 128)
+
+
+def test_hunyuan15_image_to_video_node_is_distinct_from_hunyuan_video_10():
+    node = NODE_CLASS_MAPPINGS["FlashHunyuanVideo15ImageToVideo"]
+    required = node.INPUT_TYPES()["required"]
+    assert {"positive", "negative", "vae", "image", "width", "height", "frames", "batch_size"} <= set(required)
