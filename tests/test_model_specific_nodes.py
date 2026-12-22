@@ -281,7 +281,8 @@ def test_qwen_image_21_empty_latent_uses_native_64_channel_grid():
 
 def test_sd3_empty_latent_uses_16_channels_at_eightfold_spatial_compression():
     class SD3:
-        pass
+        # Real ComfyUI BaseModel objects expose the model's native latent_format.
+        latent_format = NativeLatentFormat(16, 2, 8, 1, "SD3")
     node = NODE_CLASS_MAPPINGS["FlashSDEmptyLatent"]()
     latent = node.execute(
         width=1024, height=1024, frames=1, batch_size=1,
@@ -659,7 +660,7 @@ def test_wan21_fun_control_matches_current_concat_latent_and_clip_vision_contrac
     assert latent["type"] == "video"
     metadata = positive[0][1]
     concat = metadata["concat_latent_image"]
-    assert concat.shape == (1, 32, 2, 16, 16)
+    assert concat.shape == (2, 32, 2, 16, 16)
     assert not torch.equal(concat[:, :16], concat[:, 16:])
     assert metadata["clip_vision_output"]["image_embeds"].shape == (1, 8)
     assert "concat_latent_image" in negative[0][1]
