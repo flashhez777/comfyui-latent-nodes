@@ -171,6 +171,10 @@ def _make_node(spec: tuple[str, str, str, str, str]):
         result = execute_model_node(operation, family, **kwargs)
         if not isinstance(result, tuple):
             raise TypeError(f"{node_id} operation must return a tuple of ComfyUI outputs.")
+        if len(result) != len(return_types):
+            raise RuntimeError(
+                f"{node_id} returned {len(result)} values; its schema declares {len(return_types)}."
+            )
         return (*result, universal_input)
 
     return type(node_id, (), {
@@ -181,6 +185,7 @@ def _make_node(spec: tuple[str, str, str, str, str]):
         "RETURN_NAMES": return_names + ("universal_output",),
         "FUNCTION": "execute",
         "CATEGORY": f"Flash/Models/{_family_display(family)}",
+        "FLASH_UNIVERSAL_IO": True,
         "DESCRIPTION": f"{title}. Model-specific workflow node; uses the matching native ComfyUI latent, conditioning or scheduler conventions.",
         "execute": execute,
     })
