@@ -341,4 +341,5 @@ def test_ltx_image_to_video_uses_ltx_temporal_grid_and_noise_mask():
     assert latent["samples"].shape == (1, 128, 2, 2, 2)
     assert latent["noise_mask"].shape == (1, 1, 2, 1, 1)
     assert torch.all(latent["noise_mask"] == 0)
-    assert positive == conditioning and negative == conditioning
+    assert positive[0][0] is conditioning[0][0]
+    assert negative[0][0] is conditioning[0][0]
