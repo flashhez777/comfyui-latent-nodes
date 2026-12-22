@@ -104,7 +104,7 @@ def test_flash_h3_token_coordinator_is_registered():
     assert {"model", "manual_video_attention_budget", "auto_resolution_budget",
             "target_width", "target_height", "target_frames",
             "max_video_attention_tokens", "activation_chunk_rows"} <= set(required)
-    assert node.RETURN_TYPES == ("MODEL", "STRING")
+    assert node.RETURN_TYPES == ("MODEL", "STRING", "*")
 
 
 def test_h3_sage_and_aimdo_nodes_are_registered():
@@ -113,7 +113,7 @@ def test_h3_sage_and_aimdo_nodes_are_registered():
     for key in expected:
         node = NODE_CLASS_MAPPINGS[key]
         assert key in NODE_DISPLAY_NAME_MAPPINGS
-        assert node.RETURN_TYPES == ("MODEL", "STRING")
+        assert node.RETURN_TYPES == ("MODEL", "STRING", "*")
 
 
 def test_comfy_memory_diagnostics_is_registered():
