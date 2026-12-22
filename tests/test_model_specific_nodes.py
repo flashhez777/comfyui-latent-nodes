@@ -609,3 +609,86 @@ def test_wan_vace_exposes_current_and_legacy_mask_inputs_and_four_native_outputs
     assert node_class.RETURN_NAMES[:4] == (
         "positive", "negative", "latent", "trim_latent"
     )
+
+
+
+class _NativeWanControlVAE:
+    def __init__(self, latent_channels=16, spatial_compression=8):
+        self.latent_channels = latent_channels
+        self.spatial_compression = spatial_compression
+
+    def spacial_compression_encode(self):
+        return self.spatial_compression
+
+    def encode(self, frames):
+        count, height, width, _ = frames.shape
+        temporal = ((count - 1) // 4) + 1
+        value = float(frames.mean())
+        return torch.full(
+            (
+                1,
+                self.latent_channels,
+                temporal,
+                height // self.spatial_compression,
+                width // self.spatial_compression,
+            ),
+            value,
+            dtype=frames.dtype,
+            device=frames.device,
+        )
+
+
+def test_wan21_fun_control_matches_current_concat_latent_and_clip_vision_contract():
+    node_class = NODE_CLASS_MAPPINGS["FlashWanFunControl"]
+    result = getattr(node_class(), node_class.FUNCTION)(
+        positive=[[torch.zeros((1, 1, 8)), {}]],
+        negative=[[torch.zeros((1, 1, 8)), {}]],
+        vae=_NativeWanControlVAE(16, 8),
+        width=128,
+        height=128,
+        frames=5,
+        batch_size=2,
+        start_image=torch.ones((1, 128, 128, 3)),
+        control_video=torch.zeros((5, 128, 128, 3)),
+        clip_vision_output={"image_embeds": torch.ones((1, 8))},
+        model=ModelPatcherStub(type("WAN21", (), {})()),
+        universal_input="wan21-passthrough",
+    )
+    positive, negative, latent, universal = result
+    assert latent["samples"].shape == (2, 16, 2, 16, 16)
+    assert latent["type"] == "video"
+    metadata = positive[0][1]
+    concat = metadata["concat_latent_image"]
+    assert concat.shape == (1, 32, 2, 16, 16)
+    assert not torch.equal(concat[:, :16], concat[:, 16:])
+    assert metadata["clip_vision_output"]["image_embeds"].shape == (1, 8)
+    assert "concat_latent_image" in negative[0][1]
+    assert universal == "wan21-passthrough"
+
+
+def test_wan22_fun_control_uses_native_mask_index_and_reference_latents():
+    node_class = NODE_CLASS_MAPPINGS["FlashWanFunControl"]
+    result = getattr(node_class(), node_class.FUNCTION)(
+        positive=[[torch.zeros((1, 1, 8)), {}]],
+        negative=[[torch.zeros((1, 1, 8)), {}]],
+        vae=_NativeWanControlVAE(48, 16),
+        width=128,
+        height=128,
+        frames=5,
+        batch_size=1,
+        start_image=torch.ones((1, 128, 128, 3)),
+        control_video=torch.zeros((5, 128, 128, 3)),
+        ref_image=torch.full((1, 128, 128, 3), 0.25),
+        model=ModelPatcherStub(WAN22()),
+        universal_input="wan22-passthrough",
+    )
+    positive, negative, latent, universal = result
+    assert latent["samples"].shape == (1, 48, 2, 8, 8)
+    metadata = positive[0][1]
+    assert metadata["concat_latent_image"].shape == (1, 96, 2, 8, 8)
+    assert metadata["concat_mask"].shape == (1, 4, 2, 8, 8)
+    assert metadata["concat_mask_index"] == 48
+    assert len(metadata["reference_latents"]) == 1
+    assert metadata["reference_latents"][0].shape == (1, 48, 1, 8, 8)
+    assert "concat_mask" in negative[0][1]
+    assert universal == "wan22-passthrough"
