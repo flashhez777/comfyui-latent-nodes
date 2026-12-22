@@ -471,7 +471,7 @@ class FlashH3TokenCoordinator:
                 ),
                 "early_dense_ramp": ("BOOLEAN", {"default": True}),
                 "activation_chunk_rows": (
-                    "INT", {"default": 1024, "min": 256, "max": 1024, "step": 256}
+                    "INT", {"default": 1024, "min": 256, "max": 1280, "step": 256}
                 ),
                 "automatic_vram_chunking": ("BOOLEAN", {"default": True}),
                 "memory_reserve_mb": ("INT", {"default": 1024, "min": 0, "max": 262144, "step": 256}),
