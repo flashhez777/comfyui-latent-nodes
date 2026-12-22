@@ -73,7 +73,7 @@ def test_model_family_detection_rejects_mismatched_architectures():
         ("FlashHunyuanModelCheck", HunyuanVideo15, "Hunyuan"),
         ("FlashLTXModelCheck", LTXV, "LTX"),
         ("FlashSDModelCheck", SDXL, "SDXL / SD 3.5"),
-        ("FlashCosmosModelCheck", CosmosPredict2, "Cosmos / CogVideoX / Mochi"),
+        ("FlashCosmosModelCheck", CosmosPredict2, "Cosmos Predict 2 / Cosmos Video / CogVideoX / Mochi"),
     ]
     for node_id, model_type, expected in tests:
         report, compatible = NODE_CLASS_MAPPINGS[node_id]().execute(
