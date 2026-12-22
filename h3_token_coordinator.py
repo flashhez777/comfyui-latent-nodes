@@ -471,7 +471,7 @@ class FlashH3TokenCoordinator:
                 ),
                 "early_dense_ramp": ("BOOLEAN", {"default": True}),
                 "activation_chunk_rows": (
-                    "INT", {"default": 2048, "min": 256, "max": 16384, "step": 256}
+                    "INT", {"default": 1024, "min": 256, "max": 1024, "step": 256}
                 ),
                 "automatic_vram_chunking": ("BOOLEAN", {"default": True}),
                 "memory_reserve_mb": ("INT", {"default": 1024, "min": 0, "max": 262144, "step": 256}),
@@ -592,7 +592,7 @@ class FlashH3TokenCoordinator:
             free_bytes=free_bytes,
         )
         report += (
-            f"\\nFlash node-owned workspace policy: {WORKSPACE_BUDGET_MIB} MiB. "
+            f"\nFlash node-owned workspace policy: {WORKSPACE_BUDGET_MIB} MiB. "
             f"Requested H3 chunk={requested_chunk_rows} rows; capped to {chunk_rows} "
             f"rows (estimated limit={max_budget_rows}). The estimate uses four FP16 "
             "transient buffers at a 4096-wide activation row. This is a conservative "
