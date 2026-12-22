@@ -61,7 +61,7 @@ _family("wan", "Wan", "Wan", [
 
 _family("flux", "Flux", "FLUX", [
     ("ReferenceMethod", "FLUX Reference Latent Method", "FLUX_REF_METHOD", "flux_reference_method"),
-    ("ResolutionScheduler", "FLUX.2 Resolution Scheduler", "FLUX2_SIGMAS", "flux2_sigmas"),
+    ("2ResolutionScheduler", "FLUX.2 Resolution Scheduler", "FLUX2_SIGMAS", "flux2_sigmas"),
     ("KontextImageScale", "FLUX Kontext Image Scale", "FLUX_KONTEXT", "flux_kontext"),
     ("LayoutPrompt", "FLUX.3 Layout Prompt Builder", "FLUX_LAYOUT", "flux_layout"),
     ("DisableGuidance", "FLUX Disable Guidance", "NO_GUIDANCE", "no_guidance"),
