@@ -48,6 +48,43 @@ class CosmosPredict2:
     pass
 
 
+class NativeImageModel:
+    pass
+
+
+class NativeVideoModel:
+    pass
+
+
+class ModelConfigStub:
+    pass
+
+
+class NativeLatentFormat:
+    def __init__(self, channels, dimensions, spatial, temporal, name="NativeLatentFormat"):
+        self.latent_channels = channels
+        self.latent_dimensions = dimensions
+        self.spacial_downscale_ratio = spatial
+        self.temporal_downscale_ratio = temporal
+        self.__class__.__name__ = name
+
+
+class NativeLatentPatcher(ModelPatcherStub):
+    def __init__(self, diffusion_model, model_config, latent_format):
+        super().__init__(diffusion_model)
+        self.model_config = model_config
+        self.latent_format = latent_format
+
+    def get_model_object(self, name):
+        if name == "latent_format":
+            return self.latent_format
+        if name == "model_config":
+            return self.model_config
+        if name == "diffusion_model":
+            return self.diffusion_model
+        raise AttributeError(name)
+
+
 class ModelPatcherStub:
     def __init__(self, diffusion_model):
         self.diffusion_model = diffusion_model
@@ -460,3 +497,54 @@ def test_model_input_is_only_exposed_by_operations_that_use_or_validate_it():
         assert "model" not in inputs.get("optional", {})
 
     assert "model" in NODE_CLASS_MAPPINGS["FlashMiniMaxH3ModelProfile"].INPUT_TYPES()["required"]
+
+
+
+def test_native_latent_format_metadata_drives_new_2d_image_model_empty_latents():
+    model = NativeLatentPatcher(
+        NativeImageModel(),
+        ModelConfigStub(),
+        NativeLatentFormat(128, 2, 16, 1, "Flux2"),
+    )
+    latent = NODE_CLASS_MAPPINGS["FlashFluxEmptyLatent"]().execute(
+        width=1024, height=1024, frames=1, batch_size=1, model=model,
+    )[0]
+    assert latent["samples"].shape == (1, 128, 64, 64)
+    assert latent["type"] == "image"
+    assert latent["downscale_ratio_spacial"] == 16
+
+
+def test_native_latent_format_metadata_drives_new_3d_video_model_empty_latents():
+    model = NativeLatentPatcher(
+        NativeVideoModel(),
+        ModelConfigStub(),
+        NativeLatentFormat(48, 3, 16, 4, "Wan22"),
+    )
+    latent = NODE_CLASS_MAPPINGS["FlashWanEmptyLatent"]().execute(
+        width=128, height=128, frames=5, batch_size=1, model=model,
+    )[0]
+    assert latent["samples"].shape == (1, 48, 2, 8, 8)
+    assert latent["type"] == "video"
+    assert latent["downscale_ratio_spacial"] == 16
+
+
+def test_native_audio_or_nested_av_latents_are_not_accepted_by_image_video_empty_nodes():
+    h3_model = NativeLatentPatcher(
+        MiniMaxH3Model(),
+        type("MiniMaxH3", (), {})(),
+        NativeLatentFormat(24, 3, 16, 4, "MiniMaxH3AV"),
+    )
+    with pytest.raises(ValueError, match="Expected a Wan"):
+        NODE_CLASS_MAPPINGS["FlashWanEmptyLatent"]().execute(
+            width=128, height=128, frames=5, batch_size=1, model=h3_model,
+        )
+
+    audio_model = NativeLatentPatcher(
+        type("AudioDiffusion", (), {})(),
+        type("AceMusicFlash", (), {})(),
+        NativeLatentFormat(128, 1, 1, 1920, "AceMusicFlash"),
+    )
+    with pytest.raises(ValueError, match="Expected a Wan"):
+        NODE_CLASS_MAPPINGS["FlashWanEmptyLatent"]().execute(
+            width=128, height=128, frames=5, batch_size=1, model=audio_model,
+        )
