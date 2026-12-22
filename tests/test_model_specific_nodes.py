@@ -1,0 +1,192 @@
+import torch
+
+from model_nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS, NODE_SPECS
+
+
+class MiniMaxH3Model:
+    pass
+
+
+class WAN22:
+    pass
+
+
+class Flux2:
+    pass
+
+
+class QwenImage21:
+    pass
+
+
+class HunyuanVideo15:
+    pass
+
+
+class LTXV:
+    pass
+
+
+class SDXL:
+    pass
+
+
+class CosmosPredict2:
+    pass
+
+
+class ModelPatcherStub:
+    def __init__(self, diffusion_model):
+        self.diffusion_model = diffusion_model
+        self.model = diffusion_model
+
+    def get_model_object(self, name):
+        assert name == "diffusion_model"
+        return self.diffusion_model
+
+
+def test_exactly_200_model_specific_nodes_are_registered():
+    assert len(NODE_SPECS) == 200
+    assert len(NODE_CLASS_MAPPINGS) == 200
+    assert set(NODE_CLASS_MAPPINGS) == set(NODE_DISPLAY_NAME_MAPPINGS)
+    prefixes = ("FlashMiniMax", "FlashWan", "FlashFlux", "FlashQwen",
+                "FlashHunyuan", "FlashLTX", "FlashSD", "FlashCosmos")
+    assert all(any(node_id.startswith(prefix) for node_id in NODE_CLASS_MAPPINGS) for prefix in prefixes)
+
+
+def test_all_model_nodes_expose_legacy_comfyui_contract():
+    for node in NODE_CLASS_MAPPINGS.values():
+        assert callable(node.INPUT_TYPES)
+        assert node.RETURN_TYPES
+        assert len(node.RETURN_TYPES) == len(node.RETURN_NAMES)
+        assert isinstance(node.FUNCTION, str)
+        assert callable(getattr(node, node.FUNCTION))
+        assert node.CATEGORY.startswith("Flash/Models/")
+
+
+def test_model_family_detection_rejects_mismatched_architectures():
+    tests = [
+        ("FlashMiniMaxH3ModelCheck", MiniMaxH3Model, "MiniMax H3"),
+        ("FlashWanModelCheck", WAN22, "Wan"),
+        ("FlashFluxModelCheck", Flux2, "FLUX"),
+        ("FlashQwenModelCheck", QwenImage21, "Qwen Image"),
+        ("FlashHunyuanModelCheck", HunyuanVideo15, "Hunyuan"),
+        ("FlashLTXModelCheck", LTXV, "LTX"),
+        ("FlashSDModelCheck", SDXL, "SDXL / SD3"),
+        ("FlashCosmosModelCheck", CosmosPredict2, "Cosmos / CogVideoX / Mochi"),
+    ]
+    for node_id, model_type, expected in tests:
+        report, compatible = NODE_CLASS_MAPPINGS[node_id]().execute(
+            model=ModelPatcherStub(model_type())
+        )
+        assert compatible is True
+        assert expected in report
+
+
+def test_minimax_h3_frame_alignment_uses_17k_plus_5_grid():
+    frames, latent_frames, duration, report = NODE_CLASS_MAPPINGS[
+        "FlashMiniMaxH3FrameGrid"
+    ]().execute(frames=125, fps=24)
+    assert frames == 141
+    assert (frames - 5) % 17 == 0
+    assert latent_frames == 42
+    assert abs(duration - frames / 24) < 1e-8
+    assert "17k+5" in report
+
+
+def test_wan_and_ltx_have_different_temporal_grids():
+    wan = NODE_CLASS_MAPPINGS["FlashWanFrameGrid"]().execute(frames=82, fps=16)
+    ltx = NODE_CLASS_MAPPINGS["FlashLTXFrameGrid"]().execute(frames=98, fps=24)
+    assert (wan[0] - 1) % 4 == 0
+    assert wan[1] == (wan[0] - 1) // 4 + 1
+    assert (ltx[0] - 1) % 8 == 0
+    assert ltx[1] == (ltx[0] - 1) // 8 + 1
+
+
+def test_flux_guidance_node_writes_comfy_conditioning_metadata():
+    conditioning = [[torch.ones(1, 4, 8), {"pooled_output": torch.ones(1, 8)}]]
+    result = NODE_CLASS_MAPPINGS["FlashFluxGuidance"]().execute(
+        conditioning=conditioning, guidance=3.5
+    )[0]
+    assert result[0][1]["guidance"] == 3.5
+    assert "pooled_output" in result[0][1]
+    assert "guidance" not in conditioning[0][1]
+
+
+def test_qwen_image_reference_prep_outputs_expected_pixel_budget():
+    image = torch.rand(1, 120, 240, 3)
+    result = NODE_CLASS_MAPPINGS["FlashQwenReference1MP"]().execute(image=image)[0]
+    assert result.shape[0] == 1
+    assert result.shape[-1] == 3
+    assert abs(result.shape[1] * result.shape[2] - 1024 * 1024) <= 1024 * 64
+
+
+def test_flux2_scheduler_is_monotonic_and_ends_at_zero():
+    sigmas = NODE_CLASS_MAPPINGS["FlashFlux2ResolutionScheduler"]().execute(
+        steps=20, width=1024, height=1024
+    )[0]
+    assert isinstance(sigmas, torch.Tensor)
+    assert sigmas.numel() == 21
+    assert bool(torch.all(sigmas[:-1] >= sigmas[1:]))
+    assert abs(float(sigmas[-1])) < 1e-6
+
+
+def test_model_specific_latent_nodes_keep_comfy_metadata():
+    latent = {
+        "samples": torch.ones(1, 16, 5, 8, 8),
+        "noise_mask": torch.ones(1, 1, 5, 1, 1),
+        "type": "video",
+    }
+    result = NODE_CLASS_MAPPINGS["FlashWanLatentNormalize"]().execute(
+        samples=latent
+    )[0]
+    assert result["samples"].shape == latent["samples"].shape
+    assert result["noise_mask"] is latent["noise_mask"]
+    assert result["type"] == "video"
+
+
+def test_minimax_h3_audio_video_planner_reports_native_nested_geometry():
+    result = NODE_CLASS_MAPPINGS["FlashMiniMaxHAVPlanner"]().execute(
+        width=1344, height=768, frames=124, fps=24
+    )
+    assert result[0] == 24  # H3 video latent channels
+    assert result[1] == 42  # H3 video temporal latent frames
+    assert result[2] == 207  # 124/24 seconds at 40 audio latent steps/sec, rounded
+    assert "nested" in result[3].lower()
+
+
+def test_wan_image_to_video_builds_native_concat_conditioning_and_noise_mask():
+    image = torch.rand(1, 64, 64, 3)
+    conditioning = [[torch.ones(1, 2, 4), {}]]
+    vae = type("FakeVAE", (), {"latent_channels": 16, "spacial_compression_encode": lambda self: 8,
+                                "encode": lambda self, pixels: torch.ones(1, 16, max(1, pixels.shape[0] // 4), pixels.shape[1] // 8, pixels.shape[2] // 8)})()
+    positive, negative, latent = NODE_CLASS_MAPPINGS[
+        "FlashWanImageToVideo"
+    ]().execute(
+        positive=conditioning, negative=conditioning, vae=vae,
+        width=64, height=64, frames=9, batch_size=1, start_image=image
+    )
+    assert latent["samples"].shape == (1, 16, 3, 8, 8)
+    assert "concat_latent_image" in positive[0][1]
+    assert "concat_mask" in negative[0][1]
+    assert "noise_mask" not in latent
+
+
+def test_minimax_h3_model_guard_reports_wrong_architecture():
+    try:
+        NODE_CLASS_MAPPINGS["FlashMiniMaxH3ModelCheck"]().execute(
+            model=ModelPatcherStub(WAN22())
+        )
+    except ValueError as exc:
+        assert "MiniMax H3" in str(exc)
+    else:
+        raise AssertionError("Mismatched model architecture should be rejected")
+
+
+def test_every_family_has_prompt_and_sampling_nodes():
+    families = ("MiniMaxH3", "Wan", "Flux", "Qwen", "Hunyuan", "LTX", "SD", "Cosmos")
+    for family in families:
+        ids = [node_id for node_id in NODE_CLASS_MAPPINGS if node_id.startswith("Flash" + family)]
+        assert any("Prompt" in node_id for node_id in ids)
+        assert any("Sampling" in node_id for node_id in ids)
+        assert any("Resolution" in node_id or "FrameGrid" in node_id for node_id in ids)
