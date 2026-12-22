@@ -7,9 +7,6 @@ CONDITIONING and STRING socket conventions; they do not depend on custom models.
 
 from __future__ import annotations
 
-import copy
-import math
-import re
 from typing import Any
 
 import torch
