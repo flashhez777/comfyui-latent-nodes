@@ -106,8 +106,10 @@ class FlashNativeModelEmptyLatent:
         if min(channels, spatial, temporal) < 1:
             raise ValueError("The connected model has invalid native latent metadata.")
 
-        latent_width = max(1, width // spatial)
-        latent_height = max(1, height // spatial)
+        aligned_width = max(spatial, math.ceil(width / spatial) * spatial)
+        aligned_height = max(spatial, math.ceil(height / spatial) * spatial)
+        latent_width = aligned_width // spatial
+        latent_height = aligned_height // spatial
         if dimensions == 2:
             samples = torch.zeros(
                 (batch_size, channels, latent_height, latent_width),
@@ -144,6 +146,7 @@ class FlashNativeModelEmptyLatent:
         report = (
             f"Native ComfyUI latent format: {format_name}; "
             f"shape={tuple(samples.shape)}; channels={channels}; dimensions={dimensions}; "
+            f"requested canvas={width}x{height}, aligned canvas={aligned_width}x{aligned_height}; "
             f"spatial compression={spatial}; temporal compression={temporal}; {frame_note}. "
             "Shape and compression values are read from the connected MODEL's latent_format."
         )
