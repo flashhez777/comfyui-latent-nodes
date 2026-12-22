@@ -76,7 +76,7 @@ def test_model_family_detection_rejects_mismatched_architectures():
         ("FlashCosmosModelCheck", CosmosPredict2, "Cosmos Predict 2 / Cosmos Video / CogVideoX / Mochi"),
     ]
     for node_id, model_type, expected in tests:
-        report, compatible = NODE_CLASS_MAPPINGS[node_id]().execute(
+        report, compatible, _passthrough = NODE_CLASS_MAPPINGS[node_id]().execute(
             model=ModelPatcherStub(model_type())
         )
         assert compatible is True
@@ -160,7 +160,7 @@ def test_wan_image_to_video_builds_native_concat_conditioning_and_noise_mask():
     conditioning = [[torch.ones(1, 2, 4), {}]]
     vae = type("FakeVAE", (), {"latent_channels": 16, "spacial_compression_encode": lambda self: 8,
                                 "encode": lambda self, pixels: torch.ones(1, 16, max(1, (pixels.shape[0] - 1) // 4 + 1), pixels.shape[1] // 8, pixels.shape[2] // 8)})()
-    positive, negative, latent = NODE_CLASS_MAPPINGS[
+    positive, negative, latent, _passthrough = NODE_CLASS_MAPPINGS[
         "FlashWanImageToVideo"
     ]().execute(
         positive=conditioning, negative=conditioning, vae=vae,
@@ -196,8 +196,8 @@ def test_minimax_h3_image_to_video_uses_native_prompt_and_nested_av_contract():
     required = node.INPUT_TYPES()["required"]
     assert {"clip", "vae", "prompt", "width", "height", "frames"} <= set(required)
     assert "negative" not in required
-    assert node.RETURN_TYPES == ("CONDITIONING", "LATENT")
-    assert node.RETURN_NAMES == ("positive", "latent")
+    assert node.RETURN_TYPES == ("CONDITIONING", "LATENT", "*")
+    assert node.RETURN_NAMES == ("positive", "latent", "universal_output")
 
 
 def test_flux2_empty_latent_uses_native_128_channel_sixteenth_scale():
