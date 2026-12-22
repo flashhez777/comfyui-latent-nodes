@@ -342,7 +342,14 @@ def _spatial_compression(vae: Any, profile: dict[str, Any]) -> int:
 
 def _video_latent_shape(family: str, width: int, height: int, frames: int, batch_size: int, vae: Any = None, model: Any = None):
     profile = MODEL_PROFILES[family]
-    aligned, temporal, _, _ = _frame_grid(frames, float(profile["fps"]), profile)
+    effective_profile = profile
+    names = _class_names(model) if model is not None else set()
+    if family == "cosmos":
+        if any("mochi" in name for name in names):
+            effective_profile = dict(profile, frame_multiple=6)
+        elif any("cogvideox" in name or "cosmospredict2" in name for name in names):
+            effective_profile = dict(profile, frame_multiple=4)
+    aligned, temporal, _, _ = _frame_grid(frames, float(profile["fps"]), effective_profile)
     channels = _latent_channels(vae, profile)
     compression = _spatial_compression(vae, profile)
     if family == "ltx":
@@ -364,8 +371,6 @@ def _video_latent_shape(family: str, width: int, height: int, frames: int, batch
             channels, compression, temporal = 16, 8, ((aligned - 1) // 4) + 1
         else:
             channels, compression, temporal = 16, 8, ((aligned - 1) // 8) + 1
-    elif family == "hunyuan":
-        temporal = ((aligned - 1) // 4) + 1
     if family == "minimax":
         raise ValueError("MiniMax H3 uses a nested audio/video latent; use the H3 AV planner or H3 Image-to-Video node.")
     return (int(batch_size), int(channels), int(temporal), max(1, height // compression), max(1, width // compression))
@@ -380,7 +385,15 @@ def _build_video_latent(family: str, width: int, height: int, frames: int, batch
         raise ValueError(f"{_family_name(family)} is an image model family; use frames=1 and its image latent node.")
     shape = _video_latent_shape(family, width, height, frames, batch_size, vae, model)
     latent = torch.zeros(shape, device=_intermediate_device(), dtype=torch.float32)
-    return {"samples": latent, "type": "video", "downscale_ratio_spacial": _spatial_compression(vae, MODEL_PROFILES[family])}
+    compression = _spatial_compression(vae, MODEL_PROFILES[family])
+    names = _class_names(model) if model is not None else set()
+    if family == "ltx":
+        compression = 32
+    elif family == "hunyuan" and any("hunyuanvideo15" in name for name in names):
+        compression = 16
+    elif family == "cosmos":
+        compression = 8
+    return {"samples": latent, "type": "video", "downscale_ratio_spacial": compression}
 
 
 def _build_empty_latent(family: str, width: int, height: int, frames: int, batch_size: int, vae: Any = None, model: Any = None) -> dict[str, Any]:
@@ -402,8 +415,12 @@ def _build_empty_latent(family: str, width: int, height: int, frames: int, batch
         # FLUX.2 / FLUX.3 use a different latent grid from FLUX.1.
         model_names = _class_names(model) if model is not None else set()
         is_flux2 = any("flux2" in name or "flux3" in name for name in model_names)
-        channels = _latent_channels(vae, profile) if vae is not None else (128 if is_flux2 else 16)
-        compression = _spatial_compression(vae, profile) if vae is not None else (16 if is_flux2 else 8)
+        if is_flux2:
+            channels, compression = 128, 16
+        elif vae is not None:
+            channels, compression = _latent_channels(vae, profile), _spatial_compression(vae, profile)
+        else:
+            channels, compression = 16, 8
         shape = (batch_size, channels, height // compression, width // compression)
     elif family == "qwen":
         channels = _latent_channels(vae, profile)
@@ -810,7 +827,10 @@ def execute_model_node(operation: str, family: str, **kw):
         frames = int(kw["frames"])
         aligned, temporal, _, _ = _frame_grid(frames, 16.0, profile)
         model_names = _class_names(model) if model is not None else set()
-        channels, compression = (12, 8) if any("mochi" in name for name in model_names) else (_latent_channels(vae, profile), _spatial_compression(vae, profile))
+        if any("mochi" in name for name in model_names):
+            channels, compression = 12, 8
+        else:
+            channels, compression = _latent_channels(vae, profile), _spatial_compression(vae, profile)
         latent = torch.zeros((int(kw["batch_size"]), channels, temporal, height // compression, width // compression), device=_intermediate_device())
         control_video = kw.get("control_video")
         start_image = kw.get("start_image")
