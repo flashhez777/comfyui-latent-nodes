@@ -343,3 +343,23 @@ def test_ltx_image_to_video_uses_ltx_temporal_grid_and_noise_mask():
     assert torch.all(latent["noise_mask"] == 0)
     assert positive[0][0] is conditioning[0][0]
     assert negative[0][0] is conditioning[0][0]
+
+
+
+def test_each_family_sets_its_native_canvas_temporal_grid_and_fps_defaults():
+    expected = {
+        "FlashMiniMaxH3FrameGrid": (124, 24.0, 17),
+        "FlashWanFrameGrid": (81, 16.0, 4),
+        "FlashLTXFrameGrid": (97, 24.0, 8),
+        "FlashHunyuanFrameGrid": (129, 24.0, 4),
+        "FlashCosmosFrameGrid": (121, 24.0, 1),
+    }
+    for node_id, (frames, fps, step) in expected.items():
+        required = NODE_CLASS_MAPPINGS[node_id].INPUT_TYPES()["required"]
+        assert required["frames"][1]["default"] == frames
+        assert required["frames"][1]["step"] == step
+        assert required["fps"][1]["default"] == fps
+
+    wan_empty = NODE_CLASS_MAPPINGS["FlashWanEmptyLatent"].INPUT_TYPES()["required"]
+    assert wan_empty["width"][1]["default"] == 832
+    assert wan_empty["height"][1]["default"] == 480
