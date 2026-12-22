@@ -351,3 +351,19 @@ def test_native_model_empty_latent_rejects_audio_nested_and_structured_formats()
             getattr(node, node_class.FUNCTION)(
                 model=model, width=128, height=128, frames=5, batch_size=1
             )
+
+
+
+def test_native_model_empty_latent_aligns_canvas_to_spatial_compression():
+    node_class = NODE_CLASS_MAPPINGS["FlashNativeModelEmptyLatent"]
+    model = _NativeModelForTest(
+        "ZImage",
+        _NativeFormatForTest(16, 2, 16, 1, "Flux"),
+    )
+    latent, _, _, _, _, report, _ = getattr(
+        node_class(), node_class.FUNCTION
+    )(
+        model=model, width=130, height=129, frames=1, batch_size=1
+    )
+    assert latent["samples"].shape == (1, 16, 9, 9)
+    assert "aligned canvas=144x144" in report
