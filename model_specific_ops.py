@@ -132,7 +132,7 @@ SCHEMAS: dict[str, tuple[dict[str, tuple], tuple[str, ...], tuple[str, ...], dic
     "H3_CHUNK": ({"free_vram_mb": ("INT", {"default": 8192, "min": 0, "max": 1048576}), "reserve_mb": ("INT", {"default": 1024, "min": 0, "max": 262144}), "preferred_rows": ("INT", {"default": 2048, "min": 256, "max": 65536, "step": 256})}, ("INT", "STRING"), ("chunk_rows", "report"), {}),
     "MUSIC3_AUDIO": ({"seconds": ("FLOAT", {"default": 30.0, "min": 0.04, "max": 360.0, "step": 0.04}), "batch_size": ("INT", {"default": 1, "min": 1, "max": 4096})}, ("LATENT", "FLOAT", "STRING"), ("latent", "duration_seconds", "report"), {}),
     "WAN_CONTROL": ({"positive": ("CONDITIONING",), "negative": ("CONDITIONING",), "vae": ("VAE",), "width": ("INT", {"default": 832, "min": 16, "max": 8192}), "height": ("INT", {"default": 480, "min": 16, "max": 8192}), "frames": ("INT", {"default": 81, "min": 1, "max": 100000}), "batch_size": ("INT", {"default": 1, "min": 1, "max": 128})}, ("CONDITIONING", "CONDITIONING", "LATENT"), ("positive", "negative", "latent"), {"start_image": ("IMAGE",), "control_video": ("IMAGE",)}),
-    "WAN_VACE": ({"positive": ("CONDITIONING",), "negative": ("CONDITIONING",), "vae": ("VAE",), "control_video": ("IMAGE",), "mask": ("MASK",), "width": ("INT", {"default": 832, "min": 16, "max": 8192}), "height": ("INT", {"default": 480, "min": 16, "max": 8192}), "frames": ("INT", {"default": 81, "min": 1, "max": 100000})}, ("CONDITIONING", "CONDITIONING", "LATENT"), ("positive", "negative", "latent"), {}),
+    "WAN_VACE": ({"positive": ("CONDITIONING",), "negative": ("CONDITIONING",), "vae": ("VAE",), "width": ("INT", {"default": 832, "min": 16, "max": 8192}), "height": ("INT", {"default": 480, "min": 16, "max": 8192}), "frames": ("INT", {"default": 81, "min": 1, "max": 100000}), "batch_size": ("INT", {"default": 1, "min": 1, "max": 4096}), "strength": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1000.0, "step": 0.01})}, ("CONDITIONING", "CONDITIONING", "LATENT", "INT"), ("positive", "negative", "latent", "trim_latent"), {"control_video": ("IMAGE",), "control_masks": ("MASK",), "mask": ("MASK",), "reference_image": ("IMAGE",)}),
     "MODEL_ROUTER": ({"model_high": ("MODEL",), "model_low": ("MODEL",), "stage": (["high_noise", "low_noise"],)}, ("MODEL", "STRING"), ("model", "report"), {}),
     "CAMERA_PLAN": ({"frames": ("INT", {"default": 81, "min": 1, "max": 100000}), "pan_x": ("FLOAT", {"default": 0.0, "min": -1.0, "max": 1.0}), "pan_y": ("FLOAT", {"default": 0.0, "min": -1.0, "max": 1.0}), "zoom": ("FLOAT", {"default": 1.0, "min": 0.1, "max": 5.0}), "rotation": ("FLOAT", {"default": 0.0, "min": -180.0, "max": 180.0})}, ("STRING",), ("camera_curve_json",), {}),
     "INTERPOLATION_PLAN": ({"frames": ("INT", {"default": 81, "min": 1, "max": 100000}), "factor": ("INT", {"default": 2, "min": 2, "max": 8})}, ("INT", "STRING"), ("output_frames", "report"), {}),
@@ -1075,27 +1075,149 @@ def execute_model_node(operation: str, family: str, **kw):
             pos, neg = _copy_conditioning(pos, values), _copy_conditioning(neg, values)
         return (pos, neg, {"samples": latent, "type": "video"})
     if operation == "wan_vace":
-        control = kw["control_video"]
-        mask, _ = _normalize_mask(kw["mask"])
         vae = kw["vae"]
         width, height = _align_resolution(kw["width"], kw["height"], profile)
-        aligned, temporal, _, _ = _frame_grid(kw["frames"], 16.0, profile)
-        control = _resize_image(control[:aligned], width, height, "cover")
-        control_latent = vae.encode(control[..., :3])
-        if control_latent.ndim == 4:
-            control_latent = control_latent.unsqueeze(2)
-        if control_latent.shape[2] < temporal:
-            pad = torch.zeros((*control_latent.shape[:2], temporal - control_latent.shape[2], *control_latent.shape[-2:]), device=control_latent.device, dtype=control_latent.dtype)
-            control_latent = torch.cat((control_latent, pad), dim=2)
+        aligned, latent_length, _, _ = _frame_grid(kw["frames"], 16.0, profile)
+        batch_size = int(kw["batch_size"])
+        strength = float(kw["strength"])
+        if not 1 <= batch_size <= 4096:
+            raise ValueError("batch_size must be between 1 and 4096.")
+        if not math.isfinite(strength) or not 0.0 <= strength <= 1000.0:
+            raise ValueError("VACE strength must be finite and between 0 and 1000.")
+
+        control_video = kw.get("control_video")
+        if control_video is None:
+            control = torch.full(
+                (aligned, height, width, 3), 0.5,
+                device=_intermediate_device(), dtype=torch.float32,
+            )
         else:
-            control_latent = control_latent[:, :, :temporal]
-        mask = mask.unsqueeze(2).expand(-1, -1, temporal, -1, -1)
-        resized_mask = F.interpolate(mask, size=(temporal, control_latent.shape[-2], control_latent.shape[-1]), mode="trilinear", align_corners=False)
-        values = {"vace_video": control_latent, "vace_mask": resized_mask}
-        pos = _copy_conditioning(kw["positive"], values)
-        neg = _copy_conditioning(kw["negative"], values)
-        zeros = torch.zeros((1, _latent_channels(vae, profile), temporal, height // 8, width // 8), device=_intermediate_device())
-        return (pos, neg, {"samples": zeros, "type": "video"})
+            control = _resize_image(control_video[:aligned], width, height, "cover")
+            if control.shape[0] < aligned:
+                padded = torch.full(
+                    (aligned, height, width, 3), 0.5,
+                    device=control.device, dtype=control.dtype,
+                )
+                padded[:control.shape[0]] = control[..., :3]
+                control = padded
+
+        control_masks = kw.get("control_masks")
+        if control_masks is None:
+            control_masks = kw.get("mask")  # Legacy socket name, retained for saved workflows.
+        if control_masks is None:
+            mask = torch.ones(
+                (aligned, height, width, 1),
+                device=control.device, dtype=control.dtype,
+            )
+        else:
+            mask, _ = _normalize_mask(control_masks)
+            mask = F.interpolate(
+                mask[:aligned], size=(height, width),
+                mode="bilinear", align_corners=False,
+            ).movedim(1, -1)
+            if mask.shape[0] < aligned:
+                padding = torch.ones(
+                    (aligned - mask.shape[0], height, width, 1),
+                    device=mask.device, dtype=mask.dtype,
+                )
+                mask = torch.cat((mask, padding), dim=0)
+            else:
+                mask = mask[:aligned]
+            mask = mask.to(device=control.device, dtype=control.dtype)
+
+        def as_video_latent(encoded, source_frames: int, label: str):
+            if not isinstance(encoded, torch.Tensor):
+                raise TypeError(f"VAE {label} encode() must return a tensor.")
+            if encoded.ndim == 5:
+                return encoded
+            if encoded.ndim == 4:
+                if encoded.shape[0] == source_frames and source_frames > 1:
+                    return encoded.permute(1, 0, 2, 3).unsqueeze(0)
+                return encoded.unsqueeze(2)
+            raise ValueError(f"VAE {label} encoding must return a 4D image batch or 5D video latent.")
+
+        inactive = (control - 0.5) * (1.0 - mask) + 0.5
+        reactive = (control - 0.5) * mask + 0.5
+        inactive_latent = as_video_latent(
+            vae.encode(inactive[..., :3]), aligned, "inactive VACE video"
+        )
+        reactive_latent = as_video_latent(
+            vae.encode(reactive[..., :3]), aligned, "reactive VACE video"
+        )
+        control_video_latent = torch.cat((inactive_latent, reactive_latent), dim=1)
+
+        reference_image = kw.get("reference_image")
+        trim_latent = 0
+        if reference_image is not None:
+            reference_pixels = _resize_image(reference_image[:1], width, height, "cover")
+            reference_latent = as_video_latent(
+                vae.encode(reference_pixels[..., :3]), 1, "VACE reference image"
+            )
+            trim_latent = int(reference_latent.shape[2])
+            control_video_latent = torch.cat(
+                (reference_latent, control_video_latent), dim=2
+            )
+            latent_length += trim_latent
+
+        # Match ComfyUI's native Wan VACE mask packing: 8x8 pixel masks become
+        # 64 latent mask channels, then are resized onto the 4k+1 latent timeline.
+        vae_stride = 8
+        if height % vae_stride or width % vae_stride:
+            raise ValueError("Wan VACE width and height must be divisible by 8.")
+        height_mask, width_mask = height // vae_stride, width // vae_stride
+        mask_grid = mask[..., 0].reshape(
+            aligned, height_mask, vae_stride, width_mask, vae_stride
+        )
+        mask_grid = mask_grid.permute(2, 4, 0, 1, 3)
+        mask_grid = mask_grid.reshape(
+            vae_stride * vae_stride, aligned, height_mask, width_mask
+        )
+        mask_latent = F.interpolate(
+            mask_grid.unsqueeze(0),
+            size=(latent_length - trim_latent, height_mask, width_mask),
+            mode="nearest-exact",
+        ).squeeze(0)
+        if trim_latent:
+            mask_padding = torch.zeros_like(
+                mask_latent[:, :trim_latent, :, :]
+            )
+            mask_latent = torch.cat((mask_padding, mask_latent), dim=1)
+        mask_latent = mask_latent.unsqueeze(0)
+
+        values = {
+            "vace_frames": [control_video_latent],
+            "vace_mask": [mask_latent],
+            "vace_strength": [strength],
+        }
+
+        def append_conditioning(current):
+            if not isinstance(current, (list, tuple)):
+                raise TypeError("CONDITIONING must be a list of [embedding, metadata] entries.")
+            output = []
+            for item in current:
+                if not isinstance(item, (list, tuple)) or not item or not isinstance(item[0], torch.Tensor):
+                    raise ValueError("Each CONDITIONING entry must contain an embedding tensor.")
+                metadata = dict(item[1]) if len(item) > 1 and isinstance(item[1], dict) else {}
+                for key, new_values in values.items():
+                    existing = metadata.get(key, [])
+                    if not isinstance(existing, list):
+                        existing = [existing]
+                    metadata[key] = existing + list(new_values)
+                output.append([item[0], metadata])
+            return output
+
+        pos = append_conditioning(kw["positive"])
+        neg = append_conditioning(kw["negative"])
+        latent = torch.zeros(
+            (batch_size, 16, latent_length, height // 8, width // 8),
+            device=_intermediate_device(), dtype=torch.float32,
+        )
+        return (
+            pos,
+            neg,
+            {"samples": latent, "type": "video", "downscale_ratio_spacial": 8, "downscale_ratio_temporal": 4},
+            trim_latent,
+        )
     if operation == "model_router":
         model = kw["model_high"] if kw["stage"] == "high_noise" else kw["model_low"]
         _assert_model_if_connected(kw["model_high"], family)
