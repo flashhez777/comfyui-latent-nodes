@@ -458,7 +458,7 @@ def _set_reference_conditioning(conditioning: Any, family: str, latent: torch.Te
     if family == "wan":
         mask = torch.zeros((1, 1, 1, latent.shape[-2], latent.shape[-1]), dtype=torch.float32, device=latent.device)
         return _copy_conditioning(conditioning, {"concat_latent_image": latent, "concat_mask": mask})
-    if family in {"hunyuan", "ltx", "sd"}:
+    if family in {"flux", "hunyuan", "ltx", "sd"}:
         return [[item[0], dict(item[1]) if len(item) > 1 and isinstance(item[1], dict) else {}] for item in conditioning]
     refs = []
     if conditioning and len(conditioning[0]) > 1:
