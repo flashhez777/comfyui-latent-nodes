@@ -5,9 +5,9 @@ from __future__ import annotations
 import copy
 
 if __package__:
-    from .model_specific_ops import SCHEMAS, execute_model_node
+    from .model_specific_ops import MODEL_PROFILES, SCHEMAS, execute_model_node
 else:  # pragma: no cover
-    from model_specific_ops import SCHEMAS, execute_model_node
+    from model_specific_ops import MODEL_PROFILES, SCHEMAS, execute_model_node
 
 
 # Family key, stable ComfyUI node ID, display name, schema, operation.
@@ -115,10 +115,7 @@ def _make_node(spec: tuple[str, str, str, str, str]):
     def input_types_method(cls):
         required_inputs = copy.deepcopy(required)
         optional_inputs = copy.deepcopy(optional)
-        profile = __import__(
-            f"{__package__ + '.' if __package__ else ''}model_specific_ops",
-            fromlist=["MODEL_PROFILES"],
-        ).MODEL_PROFILES[family]
+        profile = MODEL_PROFILES[family]
         frame_defaults = {
             "minimax": (124, 5, 3600, 17),
             "wan": (81, 1, 100000, 4),
