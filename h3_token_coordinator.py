@@ -554,6 +554,12 @@ class FlashH3TokenCoordinator:
             if settings.automatic_vram_chunking
             else settings.activation_chunk_rows
         )
+        if __package__:
+            from .optimization_budget import clamp_h3_chunk_rows, WORKSPACE_BUDGET_MIB
+        else:  # pragma: no cover - direct local test import
+            from optimization_budget import clamp_h3_chunk_rows, WORKSPACE_BUDGET_MIB
+        requested_chunk_rows = chunk_rows
+        chunk_rows, max_budget_rows = clamp_h3_chunk_rows(chunk_rows)
 
         plan = read_plan(model).with_memory(
             MemoryRequest(
@@ -578,13 +584,21 @@ class FlashH3TokenCoordinator:
             )
 
         patched_model = apply_plan(model, plan)
-        return patched_model, format_report(
+        report = format_report(
             settings,
             estimated_tokens,
             effective_budget,
             effective_chunk_rows=chunk_rows,
             free_bytes=free_bytes,
         )
+        report += (
+            f"\\nFlash node-owned workspace policy: {WORKSPACE_BUDGET_MIB} MiB. "
+            f"Requested H3 chunk={requested_chunk_rows} rows; capped to {chunk_rows} "
+            f"rows (estimated limit={max_budget_rows}). The estimate uses four FP16 "
+            "transient buffers at a 4096-wide activation row. This is a conservative "
+            "node chunk target, not a cap on model weights, VAE memory or total GPU/RAM usage."
+        )
+        return patched_model, report
 
 
 NODE_CLASS_MAPPINGS = {
