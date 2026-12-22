@@ -296,7 +296,11 @@ def _native_latent_metadata(model: Any) -> dict[str, Any] | None:
                 "dimensions": dimensions,
                 "spatial_compression": spatial,
                 "temporal_factor": temporal,
-                "format_name": getattr(latent_format, "__name__", type(latent_format).__name__),
+                "format_name": getattr(
+                    latent_format,
+                    "format_name",
+                    getattr(latent_format, "__name__", type(latent_format).__name__),
+                ),
             }
     return None
 
