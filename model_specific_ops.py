@@ -148,7 +148,7 @@ SCHEMAS: dict[str, tuple[dict[str, tuple], tuple[str, ...], tuple[str, ...], dic
     "QWEN_LAYERED": ({"layers": ("INT", {"default": 4, "min": 1, "max": 64}), "alpha_output": ("BOOLEAN", {"default": True})}, ("STRING",), ("layer_plan",), {}),
     "HUNYUAN_SR": ({"width": ("INT", {"default": 1280, "min": 16, "max": 32768}), "height": ("INT", {"default": 720, "min": 16, "max": 32768}), "scale": ("INT", {"default": 2, "min": 2, "max": 4})}, ("INT", "INT", "INT", "STRING"), ("width", "height", "tile_size", "report"), {}),
     "MODEL_SWITCH": ({"base_model": ("MODEL",), "refiner_model": ("MODEL",), "progress": ("FLOAT", {"default": 0.8, "min": 0.0, "max": 1.0, "step": 0.01})}, ("MODEL", "STRING"), ("selected_model", "report"), {}),
-    "HUNYUAN15_I2V": ({"positive": ("CONDITIONING",), "negative": ("CONDITIONING",), "vae": ("VAE",), "image": ("IMAGE",), "width": ("INT", {"default": 1280, "min": 16, "max": 8192}), "height": ("INT", {"default": 720, "min": 16, "max": 8192}), "frames": ("INT", {"default": 129, "min": 1, "max": 100000}), "batch_size": ("INT", {"default": 1, "min": 1, "max": 128})}, ("CONDITIONING", "CONDITIONING", "LATENT"), ("positive", "negative", "latent"), {}),
+    "HUNYUAN15_I2V": ({"positive": ("CONDITIONING",), "negative": ("CONDITIONING",), "vae": ("VAE",), "image": ("IMAGE",), "width": ("INT", {"default": 1280, "min": 16, "max": 8192}), "height": ("INT", {"default": 720, "min": 16, "max": 8192}), "frames": ("INT", {"default": 129, "min": 1, "max": 100000}), "batch_size": ("INT", {"default": 1, "min": 1, "max": 128})}, ("CONDITIONING", "CONDITIONING", "LATENT"), ("positive", "negative", "latent"), {"clip_vision_output": ("CLIP_VISION_OUTPUT",)}),
     "HUNYUAN_TEMPORAL": ({"width": ("INT", {"default": 1280, "min": 16, "max": 32768}), "height": ("INT", {"default": 720, "min": 16, "max": 32768}), "frames": ("INT", {"default": 129, "min": 1, "max": 100000}), "max_tokens": ("INT", {"default": 32768, "min": 256, "max": 10000000})}, ("INT", "INT", "STRING"), ("latent_frames", "video_tokens", "report"), {}),
     "HUNYUAN_ENCODE": ({"clip": ("CLIP",), "prompt": ("STRING", {"default": "", "multiline": True})}, ("CONDITIONING",), ("conditioning",), {}),
     "LTX_DURATION": ({"frames": ("INT", {"default": 97, "min": 1, "max": 100000}), "fps": ("FLOAT", {"default": 24.0, "min": 0.1, "max": 240.0, "step": 0.1})}, ("INT", "FLOAT", "STRING"), ("aligned_frames", "seconds", "report"), {}),
@@ -958,7 +958,7 @@ def execute_model_node(operation: str, family: str, **kw):
         model = kw["base_model"] if kw["progress"] < 0.8 else kw["refiner_model"]
         return (model, f"Hunyuan base/refiner routing: {'base' if kw['progress'] < 0.8 else 'refiner'} model selected at progress={kw['progress']:.3f}.")
     if operation == "hunyuan15_i2v":
-        return _image_to_video(
+        positive, negative, latent = _image_to_video(
             family,
             positive=kw["positive"],
             negative=kw["negative"],
@@ -970,6 +970,12 @@ def execute_model_node(operation: str, family: str, **kw):
             start_image=kw["image"],
             model=kw.get("model"),
         )
+        clip_vision_output = kw.get("clip_vision_output")
+        if clip_vision_output is not None:
+            values = {"clip_vision_output": clip_vision_output}
+            positive = _copy_conditioning(positive, values)
+            negative = _copy_conditioning(negative, values)
+        return (positive, negative, latent)
     if operation == "hunyuan_temporal":
         w, h = _align_resolution(kw["width"], kw["height"], profile)
         aligned, temporal, _, _ = _frame_grid(kw["frames"], 24, profile)
