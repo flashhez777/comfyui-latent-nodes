@@ -389,7 +389,7 @@ def test_comfyui_050_kandinsky_imagesr_scheduler_matches_native_sigma_curve():
         (4.0, 8.0, 0.38),
     )
     for scale, creativity, expected_sigma in cases:
-        sigmas, passthrough = node.generate(
+        sigmas, passthrough = getattr(node, node_class.FUNCTION)(
             scale=scale,
             creativity=creativity,
             universal_input="imagesr",
@@ -427,7 +427,7 @@ def test_comfyui_050_yue2_encoder_accepts_ace_music_flash_audio_codes():
         {"audio_codes": torch.tensor([[11, 22, 33, 44]])},
     ]]
     node_class = NODE_CLASS_MAPPINGS["FlashYuE2EncodeAceMusicFlashCodes"]
-    encoded, seconds, passthrough = node_class().encode(
+    encoded, seconds, passthrough = getattr(node_class(), node_class.FUNCTION)(
         clip=clip,
         conditioning=conditioning,
         style="cinematic orchestral",
@@ -453,7 +453,7 @@ def test_native_empty_latent_supports_comfyui_050_kandinsky_imagesr_format():
         _NativeFormatForTest(16, 2, 8, 1, "KandinskyImageSR"),
     )
     latent, channels, dimensions, spatial, temporal, report, passthrough = (
-        node_class().create(
+        getattr(node_class(), node_class.FUNCTION)(
             model=model,
             width=1024,
             height=1024,
