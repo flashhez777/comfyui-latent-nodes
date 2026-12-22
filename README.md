@@ -79,7 +79,7 @@ The latent blend sockets are named `latent_a` and `latent_b` and remain explicit
 | **Flash Render Tile Shatter (Streaming)** | Emit CPU-backed individual tile items using ComfyUI list outputs so downstream single-image nodes process tiles one at a time. |
 | **Flash Render Tile Reassemble (Streaming)** | Consume the tile list and blend with a CPU accumulator; can restore the source device on request. |
 
-There are 39 registered node IDs, including compatibility aliases for the RH DLSS5 nodes. The original latent, neural-render and token-limiter nodes remain available.
+There are 240 registered node IDs: the original Flash node suite plus 200 architecture-specific nodes across eight model families. The original latent, neural-render, NVIDIA bridge and token-limiter nodes remain available.
 
 ## MiniMax H3 INT8, attention and low-VRAM rendering
 
@@ -348,29 +348,29 @@ The Flash attention patch deliberately avoids global monkey-patching and keeps u
 
 The Flash-authored package is GPL-3.0-only. The integrated RH DLSS5 files retain their upstream MIT license in [dlss5nr/LICENSE-MIT.txt](dlss5nr/LICENSE-MIT.txt) and their source SPDX notices. The NVIDIA NGX runtime DLLs are proprietary user-supplied files and are not included. Credit: RH-RunningHub and the ComfyUI-RH-DLSS5 contributors for the DLSS5 integration; the original SageAttention and Triton authors for their independently maintained kernels and compiler; ComfyUI contributors for the core attention extension point.
 
-## Flash Creative Nodes — 200 additions
+## Flash Model Nodes — 200 architecture-specific additions
 
-The **Flash Creative** pack adds 200 independent utility nodes, grouped under Flash/Creative/ in the ComfyUI node menu. These are executable PyTorch operations and workflow helpers, not placeholder nodes or 200 separate model downloads.
+The **Flash Model Nodes** pack adds 200 executable, model-oriented ComfyUI nodes—not generic utility duplicates. The nodes are grouped by architecture under Flash/Models/ and use the relevant model family's latent geometry, frame alignment, conditioning conventions, reference handling and sampler guidance.
 
-| Group | Nodes | What they do |
+| Model family | Nodes | Model-specific coverage |
 | --- | ---: | --- |
-| Image | 47 | Color/exposure controls, grayscale and sepia, blur/sharpen/emboss, edge detection, grain, pixelation, geometry, RGB channel tools, image blending and diagnostics. |
-| Mask | 36 | Thresholding, feathering, blur, morphology (grow/shrink/dilate/erode/open/close), mask arithmetic, resizing, gradients, shapes and image-to-mask conversion. |
-| Latent | 29 | Scalar transforms, normalization, arithmetic/blending, reproducible noise, channel adjustments, spatial flips/rotation and statistics. |
-| Conditioning | 12 | Strength scaling, zero/normalize, metadata handling, list combination, masks, entry selection and diagnostics. |
-| Batch | 16 | Reverse, select, stride, repeat, deterministic shuffle, split, interleave, crossfade, even/odd selection and frame statistics. |
-| Text | 21 | Prompt append/prepend/join/replace, cleanup, deduplication, sorting, slug generation, counts, wrapping, templates and token removal. |
-| Math | 28 | Arithmetic, power/modulo, range mapping, clamp/smoothstep, trigonometry, logarithms, rounding and comparisons. |
-| Generators | 11 | Checkerboards, gradients, stripes, grids, dots, solid fills, seeded noise/cloud textures and Voronoi-style patterns. |
+| MiniMax H3 / H3 Image / Music 3 | 25 | H3 nested video+audio latent planning, 17k+5 frame alignment, keyframe timelines, audio guide injection, H3 activation chunks and Music 3 audio latents. |
+| Wan 2.1 / Wan 2.2 | 25 | 4k+1 temporal planning, image-to-video conditioning, Fun Control, VACE control, high/low-noise model routing and camera-motion curves. |
+| FLUX.1 / FLUX.2 / FLUX.3 / Kontext | 25 | Dual CLIP-L/T5 text encoding, guidance metadata, Kontext reference sizing, reference-latent method selection, FLUX.2 resolution-dependent sigmas and FLUX.3 layout prompts. |
+| Qwen Image / Image Edit / 2.1 | 25 | Qwen instruction formatting, approximately 1 MP reference preprocessing, multi-reference VAE encoding, vision-token estimates and layered-image planning. |
+| Hunyuan Video / Video 1.5 / Image 2.1 | 25 | Hunyuan video latent planning, image-to-video references, temporal token budgets, super-resolution tile planning, prompt encoding and base/refiner routing. |
+| LTX-Video / LTX-AV | 25 | LTX 8k+1 temporal geometry, image-to-video conditioning, duration and audio synchronization planning, nested AV latent splitting, guide timelines and spatiotemporal budgets. |
+| SDXL / SD 3.5 | 25 | SDXL size/crop conditioning, SD3 triple text encoding, area-conditioning planning, refiner routing and skip-layer guidance planning. |
+| Cosmos Video / Cosmos Predict 2 / CogVideoX / Mochi | 25 | Model-checked temporal grids (Cosmos Video 8k+1, Cosmos Predict 2 and CogVideoX 4k+1, Mochi 6k+1), start/end frame latent conditioning and temporal-window plans. |
 | **Total** | **200** | |
 
-### Compatibility and behavior
+### How the model-specific nodes work
 
-- Existing node IDs are retained; the new nodes use their own Flash-prefixed IDs and Flash/Creative/... categories.
-- Image sockets use ComfyUI IMAGE tensors in [B,H,W,C] layout. Mask nodes accept common ComfyUI mask layouts and return [B,H,W] masks.
-- Latent transforms copy the input LATENT dictionary and replace only samples, preserving attached metadata such as noise_mask and batch_index. Spatial transforms explicitly reject typed non-image/video latent layouts.
-- Seeded image/latent noise and batch shuffling use local random generators, so they do not reseed or consume PyTorch's global random stream.
-- Procedural image and mask dimensions are validated and capped to avoid accidental oversized allocations. Procedural images are generated on CPU; tensor transforms follow the input tensor's device.
-- The pack has no additional model downloads or optional third-party runtime dependencies. It uses the repository's existing PyTorch runtime.
+- **Model detection:** Each family has a Model Check and Model Profile node. If an optional MODEL input is connected to a family node, it is checked against the loaded diffusion architecture and a mismatched model is rejected.
+- **Native tensor layouts:** MiniMax H3 uses ComfyUI's nested video/audio latent representation (video [B,24,T,H/16,W/16], audio [B,32,2,T_audio]) and has a native prompt + optional keyframe Image-to-Video node. Wan video uses 4x temporal latents; LTX-V uses 8x temporal latents, 128 channels and /32 spatial compression. Hunyuan Video 1.0 uses 16 channels at /8, while Hunyuan Video 1.5 uses 32 channels at /16. FLUX.1 uses 16-channel /8 image latents; FLUX.2/3 use 128-channel /16 latents. Qwen Image 2.1 uses 64-channel /16 latents; SD3 uses 16-channel /8 latents. Cosmos Video, Cosmos Predict 2, CogVideoX and Mochi use their distinct temporal grids. Connected VAE/model objects are used to resolve variant-specific geometry where available.
+- **Conditioning:** FLUX guidance and reference-latent method metadata, Qwen image reference latents, MiniMax H3 keyframe/audio guide metadata and Wan concat-latent/control metadata are written using ComfyUI conditioning list conventions.
+- **Sampling and memory:** Per-family sampler presets and token/memory planners are recommendations to wire into downstream native sampler nodes; they do not silently replace the sampler, alter global model state or promise a VRAM fit.
+- **No false model claims:** Nodes that only plan camera curves, token counts, tile sizes or frame interpolation report those as planning outputs; they do not claim to synthesize video frames or perform a neural super-resolution pass by themselves.
+- **Existing generic pack removed:** The unrelated generic image/mask/math utility pack is no longer registered or shipped as the requested 200-node addition. This keeps the registry at 240 total nodes (40 existing plus 200 model-family nodes).
 
-The new registry and operation tests live in tests/test_creative_nodes.py. Run them with python -m pytest -q tests/test_creative_nodes.py; run the complete repository suite with python -m pytest -q.
+The focused model regression tests live in tests/test_model_specific_nodes.py. Run them with python -m pytest -q tests/test_model_specific_nodes.py; run the complete repository suite with python -m pytest -q.
