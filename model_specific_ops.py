@@ -119,8 +119,9 @@ SCHEMAS: dict[str, tuple[dict[str, tuple], tuple[str, ...], tuple[str, ...], dic
     "STRENGTH": ({"conditioning": ("CONDITIONING",), "strength": ("FLOAT", {"default": 1.0, "min": -4.0, "max": 4.0, "step": 0.01})}, ("CONDITIONING",), ("conditioning",), {}),
     "REFERENCE_RESIZE": ({"image": ("IMAGE",), "width": ("INT", {"default": 1024, "min": 16, "max": 8192}), "height": ("INT", {"default": 1024, "min": 16, "max": 8192}), "fit": (["cover", "contain", "stretch"],)}, ("IMAGE",), ("image",), {}),
     "REFERENCE_ENCODE": ({"conditioning": ("CONDITIONING",), "vae": ("VAE",), "image": ("IMAGE",)}, ("CONDITIONING", "LATENT"), ("conditioning", "reference_latent"), {}),
+    "IMAGE_EDIT_ENCODE": ({"clip": ("CLIP",), "vae": ("VAE",), "image": ("IMAGE",), "prompt": ("STRING", {"default": "", "multiline": True})}, ("CONDITIONING", "LATENT"), ("conditioning", "reference_latent"), {}),
     "IMAGE_TO_VIDEO": ({"positive": ("CONDITIONING",), "negative": ("CONDITIONING",), "vae": ("VAE",), "width": ("INT", {"default": 832, "min": 16, "max": 8192}), "height": ("INT", {"default": 480, "min": 16, "max": 8192}), "frames": ("INT", {"default": 81, "min": 1, "max": 100000}), "batch_size": ("INT", {"default": 1, "min": 1, "max": 128})}, ("CONDITIONING", "CONDITIONING", "LATENT"), ("positive", "negative", "latent"), {"start_image": ("IMAGE",), "last_image": ("IMAGE",)}),
-    "EMPTY_LATENT": ({"width": ("INT", {"default": 1024, "min": 16, "max": 8192}), "height": ("INT", {"default": 1024, "min": 16, "max": 8192}), "frames": ("INT", {"default": 1, "min": 1, "max": 100000}), "batch_size": ("INT", {"default": 1, "min": 1, "max": 128})}, ("LATENT",), ("latent",), {"vae": ("VAE",)}),
+    "EMPTY_LATENT": ({"width": ("INT", {"default": 1024, "min": 16, "max": 8192}), "height": ("INT", {"default": 1024, "min": 16, "max": 8192}), "frames": ("INT", {"default": 1, "min": 1, "max": 100000}), "batch_size": ("INT", {"default": 1, "min": 1, "max": 128})}, ("LATENT",), ("latent",), {"vae": ("VAE",), "model": ("MODEL",)}),
     "LATENT_INFO": ({"samples": ("LATENT",)}, ("INT", "INT", "INT", "INT", "STRING"), ("channels", "latent_frames", "height", "width", "report"), {}),
     "LATENT_WINDOW": ({"samples": ("LATENT",), "start_frame": ("INT", {"default": 0, "min": 0, "max": 100000}), "end_frame": ("INT", {"default": 16, "min": 1, "max": 100000})}, ("LATENT",), ("latent",), {}),
     "LATENT_NORMALIZE": ({"samples": ("LATENT",), "target_rms": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 10.0, "step": 0.01})}, ("LATENT",), ("latent",), {}),
@@ -372,7 +373,7 @@ def _build_video_latent(family: str, width: int, height: int, frames: int, batch
     return {"samples": latent, "type": "video", "downscale_ratio_spacial": _spatial_compression(vae, MODEL_PROFILES[family])}
 
 
-def _build_empty_latent(family: str, width: int, height: int, frames: int, batch_size: int, vae: Any = None) -> dict[str, Any]:
+def _build_empty_latent(family: str, width: int, height: int, frames: int, batch_size: int, vae: Any = None, model: Any = None) -> dict[str, Any]:
     profile = MODEL_PROFILES[family]
     width, height = _align_resolution(width, height, profile)
     if family == "minimax":
@@ -384,21 +385,19 @@ def _build_empty_latent(family: str, width: int, height: int, frames: int, batch
         audio = torch.zeros((batch_size, 32, 2, audio_t), device=_intermediate_device())
         return {"samples": NestedTensor((video, audio))}
     if family == "flux":
-        # FLUX.2 uses a 128-channel /16 latent; FLUX.1 uses 16 channels /8.
-        flux2 = False
-        for model in ():  # profile-only fallback; connected model dtype is inspected elsewhere.
-            flux2 = flux2 or "Flux2" in type(model).__name__
-        channels = 16 if vae is None else _latent_channels(vae, profile)
-        compression = 8 if vae is None else _spatial_compression(vae, profile)
-        if channels == 16 and vae is None:
-            compression = 8
+        # FLUX.2 / FLUX.3 use a different latent grid from FLUX.1.
+        model_names = _class_names(kw_model) if kw_model is not None else set()
+        is_flux2 = any("flux2" in name or "flux3" in name for name in model_names)
+        channels = _latent_channels(vae, profile) if vae is not None else (128 if is_flux2 else 16)
+        compression = _spatial_compression(vae, profile) if vae is not None else (16 if is_flux2 else 8)
         shape = (batch_size, channels, height // compression, width // compression)
     elif family == "qwen":
         channels = _latent_channels(vae, profile)
         compression = _spatial_compression(vae, profile)
         shape = (batch_size, channels, height // compression, width // compression)
     elif family == "sd":
-        channels = _latent_channels(vae, profile)
+        model_names = _class_names(model) if model is not None else set()
+        channels = _latent_channels(vae, profile) if vae is not None else (16 if any("sd3" in name for name in model_names) else 4)
         compression = _spatial_compression(vae, profile)
         shape = (batch_size, channels, height // compression, width // compression)
     else:
@@ -596,10 +595,24 @@ def execute_model_node(operation: str, family: str, **kw):
     if operation == "reference_encode":
         encoded = _encode_image(kw["vae"], kw["image"])
         return (_set_reference_conditioning(kw["conditioning"], family, encoded), {"samples": encoded})
+    if operation == "image_edit_encode":
+        image = kw["image"]
+        clip = kw["clip"]
+        if family == "qwen":
+            h, w = image.shape[1:3]
+            ratio = math.sqrt(1024 * 1024 / max(1, h * w))
+            image = _resize_image(image, max(32, round(w * ratio / 32) * 32), max(32, round(h * ratio / 32) * 32), "stretch")
+            tokens = clip.tokenize(str(kw["prompt"]), images=[image[..., :3]])
+        else:
+            tokens = clip.tokenize(str(kw["prompt"]))
+        conditioning = clip.encode_from_tokens_scheduled(tokens)
+        encoded = _encode_image(kw["vae"], image)
+        conditioning = _set_reference_conditioning(conditioning, family, encoded)
+        return (conditioning, {"samples": encoded})
     if operation == "image_to_video":
         return _image_to_video(family, **kw)
     if operation == "empty_latent":
-        return (_build_empty_latent(family, kw["width"], kw["height"], kw["frames"], kw["batch_size"], kw.get("vae")),)
+        return (_build_empty_latent(family, kw["width"], kw["height"], kw["frames"], kw["batch_size"], kw.get("vae"), kw.get("model")),)
     if operation == "latent_info":
         samples = _latent_samples(kw["samples"])
         if getattr(samples, "is_nested", False):
@@ -644,7 +657,10 @@ def execute_model_node(operation: str, family: str, **kw):
 
     # Architecture-specific extensions.
     if operation == "h3_av_plan":
-        from .h3_token_coordinator import align_h3_frames, h3_video_latent_frames
+        if __package__:
+            from .h3_token_coordinator import align_h3_frames, h3_video_latent_frames
+        else:  # pragma: no cover - direct local test import
+            from h3_token_coordinator import align_h3_frames, h3_video_latent_frames
         aligned = align_h3_frames(kw["frames"])
         video_t = h3_video_latent_frames(aligned)
         audio_t = round(aligned / 24.0 * 40.0)
