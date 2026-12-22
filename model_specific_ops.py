@@ -339,7 +339,7 @@ def _spatial_compression(vae: Any, profile: dict[str, Any]) -> int:
     return int(profile["spatial_compression"])
 
 
-def _video_latent_shape(family: str, width: int, height: int, frames: int, batch_size: int, vae: Any = None):
+def _video_latent_shape(family: str, width: int, height: int, frames: int, batch_size: int, vae: Any = None, model: Any = None):
     profile = MODEL_PROFILES[family]
     aligned, temporal, _, _ = _frame_grid(frames, float(profile["fps"]), profile)
     channels = _latent_channels(vae, profile)
@@ -350,7 +350,13 @@ def _video_latent_shape(family: str, width: int, height: int, frames: int, batch
     elif family == "wan":
         temporal = ((aligned - 1) // 4) + 1
     elif family == "cosmos":
-        temporal = ((aligned - 1) // 8) + 1
+        names = _class_names(model) if model is not None else set()
+        if any("mochi" in name for name in names):
+            channels, temporal = 12, ((aligned - 1) // 6) + 1
+        elif any("cogvideox" in name or "cosmospredict2" in name for name in names):
+            temporal = ((aligned - 1) // 4) + 1
+        else:
+            temporal = ((aligned - 1) // 8) + 1
     elif family == "hunyuan":
         temporal = ((aligned - 1) // 4) + 1
     if family == "minimax":
@@ -358,19 +364,21 @@ def _video_latent_shape(family: str, width: int, height: int, frames: int, batch
     return (int(batch_size), int(channels), int(temporal), max(1, height // compression), max(1, width // compression))
 
 
-def _build_video_latent(family: str, width: int, height: int, frames: int, batch_size: int, vae: Any = None) -> dict[str, Any]:
+def _build_video_latent(family: str, width: int, height: int, frames: int, batch_size: int, vae: Any = None, model: Any = None) -> dict[str, Any]:
     if not 1 <= int(batch_size) <= 128:
         raise ValueError("batch_size must be between 1 and 128.")
     if family == "minimax":
         raise ValueError("MiniMax H3 uses nested AV latents; use Flash MiniMax H3 AV Planner / Image to Video.")
     if family == "flux" or family == "qwen" or family == "sd":
         raise ValueError(f"{_family_name(family)} is an image model family; use frames=1 and its image latent node.")
-    shape = _video_latent_shape(family, width, height, frames, batch_size, vae)
+    shape = _video_latent_shape(family, width, height, frames, batch_size, vae, model)
     latent = torch.zeros(shape, device=_intermediate_device(), dtype=torch.float32)
     return {"samples": latent, "type": "video", "downscale_ratio_spacial": _spatial_compression(vae, MODEL_PROFILES[family])}
 
 
 def _build_empty_latent(family: str, width: int, height: int, frames: int, batch_size: int, vae: Any = None, model: Any = None) -> dict[str, Any]:
+    if not 1 <= int(batch_size) <= 128:
+        raise ValueError("batch_size must be between 1 and 128.")
     profile = MODEL_PROFILES[family]
     width, height = _align_resolution(width, height, profile)
     if family == "minimax":
@@ -444,7 +452,7 @@ def _image_to_video(family: str, **kw):
         latent = {"samples": NestedTensor((video, audio))}
         return positive, negative, latent
 
-    latent = _build_video_latent(family, width, height, frames, batch, vae)
+    latent = _build_video_latent(family, width, height, frames, batch, vae, kw.get("model"))
     if family == "wan":
         aligned, temporal, _, _ = _frame_grid(frames, float(MODEL_PROFILES[family]["fps"]), MODEL_PROFILES[family])
         if start_image is not None:
@@ -515,7 +523,7 @@ def _flux2_sigmas(steps: int, width: int, height: int) -> torch.Tensor:
 
 def execute_model_node(operation: str, family: str, **kw):
     profile = MODEL_PROFILES[family]
-    if "model" in kw:
+    if "model" in kw and operation != "model_check":
         _assert_model_if_connected(kw["model"], family)
 
     if operation == "model_check":
@@ -531,7 +539,14 @@ def execute_model_node(operation: str, family: str, **kw):
         w, h = _align_resolution(kw["width"], kw["height"], profile)
         return (w, h, f"{_family_name(family)} canvas aligned to {profile['width_multiple']}x{profile['height_multiple']}: {w}x{h}.")
     if operation == "frame_grid":
-        aligned, latent_frames, duration, grid = _frame_grid(kw["frames"], kw["fps"], profile)
+        frame_profile = profile
+        if family == "cosmos" and kw.get("model") is not None:
+            names = _class_names(kw["model"])
+            if any("mochi" in name for name in names):
+                frame_profile = dict(profile, frame_multiple=6)
+            elif any("cogvideox" in name or "cosmospredict2" in name for name in names):
+                frame_profile = dict(profile, frame_multiple=4)
+        aligned, latent_frames, duration, grid = _frame_grid(kw["frames"], kw["fps"], frame_profile)
         return (aligned, latent_frames, duration, f"{_family_name(family)} temporal grid {grid}: {kw['frames']} requested -> {aligned} frames -> {latent_frames} latent frames at {kw['fps']} fps.")
     if operation == "token_budget":
         w, h = _align_resolution(kw["width"], kw["height"], profile)
@@ -748,6 +763,11 @@ def execute_model_node(operation: str, family: str, **kw):
                 encoded = vae.encode(frames_in[..., :3])
                 if encoded.ndim == 4:
                     encoded = encoded.unsqueeze(2)
+                if encoded.shape[2] < temporal:
+                    pad = torch.zeros((*encoded.shape[:2], temporal - encoded.shape[2], *encoded.shape[-2:]), device=encoded.device, dtype=encoded.dtype)
+                    encoded = torch.cat((encoded, pad), dim=2)
+                else:
+                    encoded = encoded[:, :, :temporal]
                 pieces.append(encoded)
         if pieces:
             concat = torch.cat(pieces, dim=1)
@@ -764,6 +784,7 @@ def execute_model_node(operation: str, family: str, **kw):
         control_latent = vae.encode(control[..., :3])
         if control_latent.ndim == 4:
             control_latent = control_latent.unsqueeze(2)
+        mask = mask.unsqueeze(2).expand(-1, -1, temporal, -1, -1)
         resized_mask = F.interpolate(mask, size=(temporal, control_latent.shape[-2], control_latent.shape[-1]), mode="trilinear", align_corners=False)
         values = {"vace_video": control_latent, "vace_mask": resized_mask}
         pos = _copy_conditioning(kw["positive"], values)
@@ -847,6 +868,8 @@ def execute_model_node(operation: str, family: str, **kw):
         tile = max(256, min(1024, int(2048 * math.sqrt(1024 * 1024 / max(1, w * h)))))
         return (w, h, tile, f"Hunyuan image SR plan: {kw['width']}x{kw['height']} -> {w}x{h} at {kw['scale']}x; suggested tile edge={tile}. This is a memory plan, not an upscaler model.")
     if operation == "model_switch":
+        _assert_model_if_connected(kw["base_model"], family)
+        _assert_model_if_connected(kw["refiner_model"], family)
         model = kw["base_model"] if kw["progress"] < 0.8 else kw["refiner_model"]
         return (model, f"Hunyuan base/refiner routing: {'base' if kw['progress'] < 0.8 else 'refiner'} model selected at progress={kw['progress']:.3f}.")
     if operation == "hunyuan15_i2v":
@@ -912,6 +935,8 @@ def execute_model_node(operation: str, family: str, **kw):
         ah = max(8, int(h * ratio) // 8 * 8)
         return (aw, ah, f"SDXL/SD3 region plan: {aw}x{ah} area; connect to native Conditioning Set Area to apply it.")
     if operation == "sd_ref_switch":
+        _assert_model_if_connected(kw["base_model"], family)
+        _assert_model_if_connected(kw["refiner_model"], family)
         selected = kw["base_model"] if kw["denoise"] >= 0.5 else kw["refiner_model"]
         return (selected, f"SD refiner route: {'base' if kw['denoise'] >= 0.5 else 'refiner'} selected using denoise={kw['denoise']:.3f}.")
     if operation == "sd_skip_guidance":
@@ -922,7 +947,7 @@ def execute_model_node(operation: str, family: str, **kw):
         return (kw["conditioning"], report)
 
     if operation == "cosmos_grid":
-        local_profile = dict(profile, frame_offset=1, frame_multiple=8)
+        local_profile = dict(profile, frame_offset=1, frame_multiple=4)
         aligned, latent_t, duration, _ = _frame_grid(kw["frames"], kw["fps"], local_profile)
         return (aligned, latent_t, duration, f"Cosmos video grid 8k+1: {aligned} frames -> {latent_t} temporal latents.")
     if operation == "mochi_grid":
@@ -935,7 +960,15 @@ def execute_model_node(operation: str, family: str, **kw):
         return (aligned, latent_t, duration, f"CogVideoX grid 4k+1: {aligned} frames -> {latent_t} temporal latents.")
     if operation == "cosmos_i2v":
         vae = kw["vae"]
-        aligned, temporal, _, _ = _frame_grid(kw["frames"], 24, dict(profile, frame_multiple=8))
+        local_profile = dict(profile, frame_multiple=8)
+        model = kw.get("model")
+        if model is not None:
+            names = _class_names(model)
+            if any("mochi" in name for name in names):
+                local_profile = dict(profile, frame_multiple=6)
+            elif any("cogvideox" in name or "cosmospredict2" in name for name in names):
+                local_profile = dict(profile, frame_multiple=4)
+        aligned, temporal, _, _ = _frame_grid(kw["frames"], 24, local_profile)
         width, height = _align_resolution(kw["width"], kw["height"], profile)
         channels = _latent_channels(vae, profile)
         latent = torch.zeros((int(kw["batch_size"]), channels, temporal, height // 8, width // 8), device=_intermediate_device())
