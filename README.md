@@ -347,3 +347,30 @@ The Flash attention patch deliberately avoids global monkey-patching and keeps u
 ## License and credits
 
 The Flash-authored package is GPL-3.0-only. The integrated RH DLSS5 files retain their upstream MIT license in [dlss5nr/LICENSE-MIT.txt](dlss5nr/LICENSE-MIT.txt) and their source SPDX notices. The NVIDIA NGX runtime DLLs are proprietary user-supplied files and are not included. Credit: RH-RunningHub and the ComfyUI-RH-DLSS5 contributors for the DLSS5 integration; the original SageAttention and Triton authors for their independently maintained kernels and compiler; ComfyUI contributors for the core attention extension point.
+
+## Flash Creative Nodes — 200 additions
+
+The **Flash Creative** pack adds 200 independent utility nodes, grouped under Flash/Creative/ in the ComfyUI node menu. These are executable PyTorch operations and workflow helpers, not placeholder nodes or 200 separate model downloads.
+
+| Group | Nodes | What they do |
+| --- | ---: | --- |
+| Image | 47 | Color/exposure controls, grayscale and sepia, blur/sharpen/emboss, edge detection, grain, pixelation, geometry, RGB channel tools, image blending and diagnostics. |
+| Mask | 36 | Thresholding, feathering, blur, morphology (grow/shrink/dilate/erode/open/close), mask arithmetic, resizing, gradients, shapes and image-to-mask conversion. |
+| Latent | 29 | Scalar transforms, normalization, arithmetic/blending, reproducible noise, channel adjustments, spatial flips/rotation and statistics. |
+| Conditioning | 12 | Strength scaling, zero/normalize, metadata handling, list combination, masks, entry selection and diagnostics. |
+| Batch | 16 | Reverse, select, stride, repeat, deterministic shuffle, split, interleave, crossfade, even/odd selection and frame statistics. |
+| Text | 21 | Prompt append/prepend/join/replace, cleanup, deduplication, sorting, slug generation, counts, wrapping, templates and token removal. |
+| Math | 28 | Arithmetic, power/modulo, range mapping, clamp/smoothstep, trigonometry, logarithms, rounding and comparisons. |
+| Generators | 11 | Checkerboards, gradients, stripes, grids, dots, solid fills, seeded noise/cloud textures and Voronoi-style patterns. |
+| **Total** | **200** | |
+
+### Compatibility and behavior
+
+- Existing node IDs are retained; the new nodes use their own Flash-prefixed IDs and Flash/Creative/... categories.
+- Image sockets use ComfyUI IMAGE tensors in [B,H,W,C] layout. Mask nodes accept common ComfyUI mask layouts and return [B,H,W] masks.
+- Latent transforms copy the input LATENT dictionary and replace only samples, preserving attached metadata such as noise_mask and batch_index. Spatial transforms explicitly reject typed non-image/video latent layouts.
+- Seeded image/latent noise and batch shuffling use local random generators, so they do not reseed or consume PyTorch's global random stream.
+- Procedural image and mask dimensions are validated and capped to avoid accidental oversized allocations. Procedural images are generated on CPU; tensor transforms follow the input tensor's device.
+- The pack has no additional model downloads or optional third-party runtime dependencies. It uses the repository's existing PyTorch runtime.
+
+The new registry and operation tests live in tests/test_creative_nodes.py. Run them with python -m pytest -q tests/test_creative_nodes.py; run the complete repository suite with python -m pytest -q.
