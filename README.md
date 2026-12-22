@@ -371,6 +371,22 @@ The **Flash Model Nodes** pack adds 200 executable, model-oriented ComfyUI nodes
 - **Conditioning:** FLUX guidance and reference-latent method metadata, Qwen image reference latents, MiniMax H3 keyframe/audio guide metadata and Wan concat-latent/control metadata are written using ComfyUI conditioning list conventions.
 - **Sampling and memory:** Per-family sampler presets and token/memory planners are recommendations to wire into downstream native sampler nodes; they do not silently replace the sampler, alter global model state or promise a VRAM fit.
 - **No false model claims:** Nodes that only plan camera curves, token counts, tile sizes or frame interpolation report those as planning outputs; they do not claim to synthesize video frames or perform a neural super-resolution pass by themselves.
-- **Existing generic pack removed:** The unrelated generic image/mask/math utility pack is no longer registered or shipped as the requested 200-node addition. This keeps the registry at 240 total nodes (40 existing plus 200 model-family nodes).
+- **Existing generic pack removed:** The unrelated generic image/mask/math utility pack is no longer registered or shipped as the requested 200-node addition. This keeps the registry at 242 total nodes (42 existing, including the two new model optimizers, plus 200 model-family nodes).
 
 The focused model regression tests live in tests/test_model_specific_nodes.py. Run them with python -m pytest -q tests/test_model_specific_nodes.py; run the complete repository suite with python -m pytest -q.
+
+
+## Universal node I/O and 40 MiB optimization profile
+
+Every registered node now exposes an optional **Universal Input** wildcard socket and a **Universal Output** wildcard socket. The passthrough preserves the exact Python object supplied; it does not convert an IMAGE into a LATENT, coerce a MODEL, or reinterpret CONDITIONING. The original typed ports remain available for normal ComfyUI validation. This lets workflows carry an additional arbitrary payload alongside the node's normal operation.
+
+LATENT inputs are sorted to the top of each node's input list and use the UI label **latent** rather than the old **samples** label. The internal ComfyUI LATENT dictionary still uses its required `samples` tensor key; only the node socket name changed. Output ports named `samples` are similarly presented as `latent` when their type is LATENT. Model-specific node execution checks that the returned value count matches the declared typed outputs before appending the passthrough value.
+
+### Model-specific optimization nodes
+
+- **Flash MiniMax H3 Optimizer** builds on the H3-Optimizations public plan API. It retains H3's 17k+5 video frame alignment, target-video attention budget, streamed QKV/MLP options and model-scoped patching.
+- **Flash Wan + FLUX Optimizer** applies the existing per-model ComfyUI attention override to a cloned ModelPatcher. The Triton path reads strided Q/K/V tensors directly instead of allocating full contiguous copies, and selects bounded attention tiles. Unsupported dtypes, masks, devices or failed kernels use ComfyUI's original attention path.
+
+The Flash-owned optimization workspace policy is fixed at **40 MiB**. MiniMax H3 activation chunks are conservatively capped using an estimate of four FP16 transient buffers at a 4096-wide hidden row; the current alignment yields a maximum 1,280-row chunk. The Triton attention path keeps its estimated per-program tile staging below the same budget and avoids full Q/K/V copies. This is **not** a hard cap on model weights, required model outputs, VAE allocations, ComfyUI's allocator, external SageAttention internals, total GPU memory or system RAM. SageAttention is optional and its third-party internal workspace is outside Flash's memory accounting.
+
+The repository payload also has a **40 MiB size ceiling**, enforced by `tests/test_universal_io.py`. This is a maximum, not a target to fill: source and runtime files are kept compact instead of padding the package with unused code or data. No model checkpoints or weights are bundled by this budget check.

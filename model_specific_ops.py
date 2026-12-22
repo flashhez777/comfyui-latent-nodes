@@ -1051,7 +1051,7 @@ def execute_model_node(operation: str, family: str, **kw):
     if operation == "cosmos_grid":
         local_profile = dict(profile, frame_offset=1, frame_multiple=4)
         aligned, latent_t, duration, _ = _frame_grid(kw["frames"], kw["fps"], local_profile)
-        return (aligned, latent_t, duration, f"Cosmos video grid 8k+1: {aligned} frames -> {latent_t} temporal latents.")
+        return (aligned, latent_t, duration, f"Cosmos Predict 2 grid 4k+1: {aligned} frames -> {latent_t} temporal latents.")
     if operation == "mochi_grid":
         local_profile = dict(profile, frame_offset=1, frame_multiple=6)
         aligned, latent_t, duration, _ = _frame_grid(kw["frames"], kw["fps"], local_profile)

@@ -13,6 +13,11 @@ from typing import Any
 
 import torch
 
+if __package__:
+    from .optimization_budget import WORKSPACE_BUDGET_MIB, attention_tile_shape
+else:  # pragma: no cover - direct local test import
+    from optimization_budget import WORKSPACE_BUDGET_MIB, attention_tile_shape
+
 
 def validate_width_range(minimum: int, maximum: int) -> tuple[int, int]:
     minimum, maximum = int(minimum), int(maximum)
@@ -235,13 +240,11 @@ def triton_runtime_attention(
         raise ValueError("Triton attention supports head widths from 16 through 256.")
     if nq < 1 or nk < 1:
         return torch.empty_like(q)
-    q, k, v = (tensor.contiguous() for tensor in (q, k, v))
+    # Keep the caller's Q/K/V storage and strides. Full contiguous copies can
+    # cost hundreds of MiB for large Wan/FLUX sequences, so the kernel reads
+    # strided tensors directly and allocates only the required output tensor.
     out = torch.empty_like(q)
-    # Conservative shape-aware launch policy: larger query tiles amortize
-    # program overhead, while wide head dimensions use more warps to limit
-    # register pressure. Keep K/V tiles bounded for lower-VRAM GPUs.
-    block_m = 64 if nq >= 128 and head_dim <= 128 else 32
-    block_n = 64 if nk >= 128 and head_dim <= 128 else 32
+    block_m, block_n, tile_workspace_bytes = attention_tile_shape(head_dim)
     block_d = triton.next_power_of_2(head_dim)
     scale_value = float(scale) if scale is not None else head_dim ** -0.5
     scale_log2 = scale_value * 1.4426950408889634
@@ -470,6 +473,9 @@ def apply_attention_patch(
         f"Enabled: {', '.join(requested)}; width filter: {width_note}. "
         "SageAttention is NVIDIA CUDA SM80+ only; Triton is capability-gated for CUDA/HIP. "
         "Unsupported devices, masks, dtypes, dimensions or kernel failures fall back to the "
-        "original ComfyUI attention function. No global ComfyUI functions were modified."
+        "original ComfyUI attention function. No global ComfyUI functions were modified. "
+        f"The Flash Triton path avoids full Q/K/V copies and uses <= {WORKSPACE_BUDGET_MIB} MiB "
+        "of estimated per-program tile staging; model weights, required output tensors and "
+        "third-party SageAttention internals are outside this node-owned workspace budget."
     )
     return clone, report
