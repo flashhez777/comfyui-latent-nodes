@@ -278,3 +278,67 @@ def test_hunyuan15_image_to_video_builds_native_concat_latent_and_mask():
     assert latent["samples"].shape == (1, 32, 3, 8, 8)
     assert positive[0][1]["concat_latent_image"].shape == (1, 32, 3, 8, 8)
     assert negative[0][1]["concat_mask"].shape == (1, 1, 3, 8, 8)
+
+
+
+def test_wan_fun_control_uses_connected_vae_without_model_variable_errors():
+    conditioning = [[torch.ones(1, 2, 4), {}]]
+    start = torch.rand(1, 64, 64, 3)
+    control = torch.rand(9, 64, 64, 3)
+    vae = type(
+        "FakeWanVAE",
+        (),
+        {
+            "latent_channels": 16,
+            "spacial_compression_encode": lambda self: 8,
+            "encode": lambda self, pixels: torch.ones(
+                1, 16, max(1, (pixels.shape[0] - 1) // 4 + 1),
+                pixels.shape[1] // 8, pixels.shape[2] // 8
+            ),
+        },
+    )()
+    positive, negative, latent = NODE_CLASS_MAPPINGS["FlashWanFunControl"]().execute(
+        positive=conditioning,
+        negative=conditioning,
+        vae=vae,
+        width=64,
+        height=64,
+        frames=9,
+        batch_size=1,
+        start_image=start,
+        control_video=control,
+    )
+    assert latent["samples"].shape == (1, 16, 3, 8, 8)
+    assert positive[0][1]["concat_latent_image"].shape[1] == 32
+    assert "concat_latent_image" in negative[0][1]
+
+
+def test_ltx_image_to_video_uses_ltx_temporal_grid_and_noise_mask():
+    conditioning = [[torch.ones(1, 2, 4), {}]]
+    image = torch.rand(9, 64, 64, 3)
+    vae = type(
+        "FakeLTXVAE",
+        (),
+        {
+            "latent_channels": 128,
+            "spacial_compression_encode": lambda self: 32,
+            "encode": lambda self, pixels: torch.ones(
+                1, 128, max(1, (pixels.shape[0] - 1) // 8 + 1),
+                pixels.shape[1] // 32, pixels.shape[2] // 32
+            ),
+        },
+    )()
+    positive, negative, latent = NODE_CLASS_MAPPINGS["FlashLTXImageToVideo"]().execute(
+        positive=conditioning,
+        negative=conditioning,
+        vae=vae,
+        width=64,
+        height=64,
+        frames=9,
+        batch_size=1,
+        start_image=image,
+    )
+    assert latent["samples"].shape == (1, 128, 2, 2, 2)
+    assert latent["noise_mask"].shape == (1, 1, 2, 1, 1)
+    assert torch.all(latent["noise_mask"] == 0)
+    assert positive == conditioning and negative == conditioning
