@@ -6,8 +6,6 @@ They do not load models, invoke remote partner APIs, or patch ComfyUI internals.
 from __future__ import annotations
 
 import math
-from typing import Callable
-
 import torch
 
 
@@ -30,6 +28,8 @@ def _validated(seconds: float, batch_size: int, minimum: float, maximum: float):
 
 
 class _NativeAudioLatent:
+    RETURN_TYPES = ("LATENT", "FLOAT", "STRING")
+    RETURN_NAMES = ("latent", "duration_seconds", "report")
     FUNCTION = "create"
     CATEGORY = "Flash/Models/Audio"
 
