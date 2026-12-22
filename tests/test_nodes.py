@@ -345,6 +345,14 @@ def test_native_model_empty_latent_rejects_audio_nested_and_structured_formats()
             "Trellis2",
             _NativeFormatForTest(32, 3, 1, 1, "Trellis2"),
         ),
+        _NativeModelForTest(
+            "AceStep",
+            _NativeFormatForTest(8, 2, 8, 1, "ACEAudio"),
+        ),
+        _NativeModelForTest(
+            "MingImage",
+            _NativeFormatForTest(16, 3, 8, 1, "MingImage"),
+        ),
     )
     for model in unsupported:
         with pytest.raises(ValueError):
