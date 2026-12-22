@@ -192,12 +192,123 @@ class FlashMiniMaxMusic3AudioLatent(_NativeAudioLatent):
         return latent, actual_seconds, report
 
 
+# ComfyUI 0.50.0 additions: Kandinsky ImageSR and YuE2/ACE Music Flash bridge.
+_IMAGESR_CREATIVITY = {
+    1: (0.005, 0.015, 0.025, 0.035, 0.05, 0.07, 0.086, 0.1, 0.118),
+    2: (0.07, 0.086, 0.118, 0.134, 0.15, 0.18, 0.21, 0.27, 0.3),
+    4: (0.17, 0.1885, 0.207, 0.2255, 0.244, 0.278, 0.312, 0.346, 0.38),
+}
+
+
+def _kandinsky_imagesr_sigma(scale: float, creativity: float) -> float:
+    scale = float(scale)
+    creativity = float(creativity)
+    if not math.isfinite(scale) or not math.isfinite(creativity):
+        raise ValueError("Kandinsky ImageSR scale and creativity must be finite numbers.")
+    scale = min(max(scale, 1.0), 4.0)
+    creativity = min(max(creativity, 0.0), 8.0)
+    low = 1 if scale < 2.0 else 2
+    blend = math.log2(scale / low)
+    levels = [
+        a + (b - a) * blend
+        for a, b in zip(_IMAGESR_CREATIVITY[low], _IMAGESR_CREATIVITY[low * 2])
+    ]
+    index = min(int(creativity), len(levels) - 2)
+    return float(levels[index] + (levels[index + 1] - levels[index]) * (creativity - index))
+
+
+class FlashKandinskyImageSRScheduler:
+    """ComfyUI 0.50.0-compatible one-step sigma scheduler for Kandinsky ImageSR."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {
+            "scale": ("FLOAT", {"default": 2.0, "min": 1.0, "max": 4.0, "step": 0.01}),
+            "creativity": ("FLOAT", {"default": 4.0, "min": 0.0, "max": 8.0, "step": 0.1}),
+        }}
+
+    RETURN_TYPES = ("SIGMAS",)
+    RETURN_NAMES = ("sigmas",)
+    FUNCTION = "generate"
+    CATEGORY = "Flash/Models/Kandinsky"
+    DESCRIPTION = (
+        "Builds the native two-entry, one-step Kandinsky ImageSR sigma schedule. "
+        "Scale and creativity follow ComfyUI's upstream reference interpolation."
+    )
+
+    def generate(self, scale, creativity):
+        sigma = _kandinsky_imagesr_sigma(scale, creativity)
+        return (torch.tensor([sigma, 0.0], dtype=torch.float32),)
+
+
+class FlashYuE2EncodeAceMusicFlashAudioCodes:
+    """Feed ACE Music Flash audio codes into ComfyUI's native YuE2 text encoder."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {
+            "clip": ("CLIP",),
+            "conditioning": ("CONDITIONING",),
+            "style": ("STRING", {"multiline": True, "dynamicPrompts": True}),
+            "lyrics": ("STRING", {"multiline": True, "dynamicPrompts": True}),
+        }}
+
+    RETURN_TYPES = ("CONDITIONING", "FLOAT")
+    RETURN_NAMES = ("conditioning", "seconds")
+    FUNCTION = "encode"
+    CATEGORY = "Flash/Models/Audio"
+    DESCRIPTION = (
+        "Encodes a single ACE Music Flash audio-code sequence with a YuE2 CLIP. "
+        "Connect YuE2 CLIP and ACE Music Flash Generate Music conditioning."
+    )
+
+    def encode(self, clip, conditioning, style, lyrics):
+        if not isinstance(conditioning, (list, tuple)) or not conditioning:
+            raise ValueError("Connect conditioning from ACE Music Flash Generate Music.")
+        first = conditioning[0]
+        if not isinstance(first, (list, tuple)) or len(first) < 2 or not isinstance(first[1], dict):
+            raise ValueError("ACE Music Flash conditioning does not contain audio-code metadata.")
+        codes = first[1].get("audio_codes")
+        if not torch.is_tensor(codes) or codes.ndim != 2 or codes.shape[0] != 1 or codes.shape[1] == 0:
+            raise ValueError("Connect one non-empty ACE Music Flash audio-code sequence.")
+
+        tokens = clip.tokenize(
+            style,
+            lyrics=lyrics,
+            cot="off",
+            audio_codes=codes[0].detach().cpu().tolist(),
+        )
+        if not isinstance(tokens, dict) or "semantic" not in tokens:
+            raise ValueError("The connected CLIP must be loaded from a YuE2 checkpoint.")
+        encoded = clip.encode_from_tokens_scheduled(tokens)
+        if (
+            not isinstance(encoded, (list, tuple))
+            or not encoded
+            or not isinstance(encoded[0], (list, tuple))
+            or len(encoded[0]) < 2
+            or not isinstance(encoded[0][1], dict)
+            or "yue2_frames" not in encoded[0][1]
+        ):
+            raise ValueError("YuE2 encoding did not return the native yue2_frames metadata.")
+        try:
+            from comfy.text_encoders.yue2 import FRAMES_PER_SECOND
+            fps = float(FRAMES_PER_SECOND)
+        except ImportError:
+            fps = 25.0
+        if not math.isfinite(fps) or fps <= 0:
+            raise RuntimeError("ComfyUI returned an invalid YuE2 frame rate.")
+        seconds = float(encoded[0][1]["yue2_frames"]) / fps
+        return encoded, seconds
+
+
 NODE_CLASS_MAPPINGS = {
     "FlashACEMusicFlashAudioLatent": FlashACEMusicFlashAudioLatent,
     "FlashACEStep10AudioLatent": FlashACEStep10AudioLatent,
     "FlashACEStep15AudioLatent": FlashACEStep15AudioLatent,
     "FlashYuE2AudioLatent": FlashYuE2AudioLatent,
     "FlashMiniMaxMusic3AudioLatent": FlashMiniMaxMusic3AudioLatent,
+    "FlashKandinskyImageSRScheduler": FlashKandinskyImageSRScheduler,
+    "FlashYuE2EncodeAceMusicFlashCodes": FlashYuE2EncodeAceMusicFlashCodes,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -206,4 +317,6 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "FlashACEStep15AudioLatent": "ACE Step 1.5 Audio Latent",
     "FlashYuE2AudioLatent": "YuE2 Audio Latent",
     "FlashMiniMaxMusic3AudioLatent": "MiniMax Music 3 Audio Latent",
+    "FlashKandinskyImageSRScheduler": "Kandinsky ImageSR Scheduler",
+    "FlashYuE2EncodeAceMusicFlashCodes": "YuE2 Encode ACE Music Flash Audio Codes",
 }
