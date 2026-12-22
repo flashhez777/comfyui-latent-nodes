@@ -201,7 +201,7 @@ def test_minimax_h3_image_to_video_uses_native_prompt_and_nested_av_contract():
 
 
 def test_flux2_empty_latent_uses_native_128_channel_sixteenth_scale():
-    node = NODE_CLASS_MAPPINGS["FlashFluxEmptyLatent"]
+    node = NODE_CLASS_MAPPINGS["FlashFluxEmptyLatent"]()
     latent = node.execute(
         width=1024, height=1024, frames=1, batch_size=1,
         model=ModelPatcherStub(Flux2()),
@@ -211,7 +211,7 @@ def test_flux2_empty_latent_uses_native_128_channel_sixteenth_scale():
 
 
 def test_hunyuan_video_15_empty_latent_uses_32_channels_and_sixteenth_scale():
-    node = NODE_CLASS_MAPPINGS["FlashHunyuanEmptyLatent"]
+    node = NODE_CLASS_MAPPINGS["FlashHunyuanEmptyLatent"]()
     latent = node.execute(
         width=128, height=128, frames=5, batch_size=1,
         model=ModelPatcherStub(HunyuanVideo15()),
@@ -221,7 +221,7 @@ def test_hunyuan_video_15_empty_latent_uses_32_channels_and_sixteenth_scale():
 
 
 def test_qwen_image_21_empty_latent_uses_native_64_channel_grid():
-    node = NODE_CLASS_MAPPINGS["FlashQwenEmptyLatent"]
+    node = NODE_CLASS_MAPPINGS["FlashQwenEmptyLatent"]()
     latent = node.execute(
         width=1024, height=1024, frames=1, batch_size=1,
         model=ModelPatcherStub(QwenImage21()),
@@ -232,7 +232,7 @@ def test_qwen_image_21_empty_latent_uses_native_64_channel_grid():
 def test_sd3_empty_latent_uses_16_channels_at_eightfold_spatial_compression():
     class SD3:
         pass
-    node = NODE_CLASS_MAPPINGS["FlashSDEmptyLatent"]
+    node = NODE_CLASS_MAPPINGS["FlashSDEmptyLatent"]()
     latent = node.execute(
         width=1024, height=1024, frames=1, batch_size=1,
         model=ModelPatcherStub(SD3()),
