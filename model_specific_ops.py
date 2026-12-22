@@ -131,7 +131,7 @@ SCHEMAS: dict[str, tuple[dict[str, tuple], tuple[str, ...], tuple[str, ...], dic
     "H3_AUDIO_GUIDE": ({"conditioning": ("CONDITIONING",), "latent": ("LATENT",), "audio": ("AUDIO",), "audio_vae": ("VAE",), "frame_idx": ("INT", {"default": 0, "min": -99999, "max": 99999})}, ("CONDITIONING",), ("conditioning",), {}),
     "H3_CHUNK": ({"free_vram_mb": ("INT", {"default": 8192, "min": 0, "max": 1048576}), "reserve_mb": ("INT", {"default": 1024, "min": 0, "max": 262144}), "preferred_rows": ("INT", {"default": 2048, "min": 256, "max": 65536, "step": 256})}, ("INT", "STRING"), ("chunk_rows", "report"), {}),
     "MUSIC3_AUDIO": ({"seconds": ("FLOAT", {"default": 30.0, "min": 0.04, "max": 360.0, "step": 0.04}), "batch_size": ("INT", {"default": 1, "min": 1, "max": 4096})}, ("LATENT", "FLOAT", "STRING"), ("latent", "duration_seconds", "report"), {}),
-    "WAN_CONTROL": ({"positive": ("CONDITIONING",), "negative": ("CONDITIONING",), "vae": ("VAE",), "width": ("INT", {"default": 832, "min": 16, "max": 8192}), "height": ("INT", {"default": 480, "min": 16, "max": 8192}), "frames": ("INT", {"default": 81, "min": 1, "max": 100000}), "batch_size": ("INT", {"default": 1, "min": 1, "max": 128})}, ("CONDITIONING", "CONDITIONING", "LATENT"), ("positive", "negative", "latent"), {"start_image": ("IMAGE",), "control_video": ("IMAGE",)}),
+    "WAN_CONTROL": ({"positive": ("CONDITIONING",), "negative": ("CONDITIONING",), "vae": ("VAE",), "width": ("INT", {"default": 832, "min": 16, "max": 8192}), "height": ("INT", {"default": 480, "min": 16, "max": 8192}), "frames": ("INT", {"default": 81, "min": 1, "max": 100000}), "batch_size": ("INT", {"default": 1, "min": 1, "max": 4096})}, ("CONDITIONING", "CONDITIONING", "LATENT"), ("positive", "negative", "latent"), {"start_image": ("IMAGE",), "control_video": ("IMAGE",), "clip_vision_output": ("CLIP_VISION_OUTPUT",), "ref_image": ("IMAGE",)}),
     "WAN_VACE": ({"positive": ("CONDITIONING",), "negative": ("CONDITIONING",), "vae": ("VAE",), "width": ("INT", {"default": 832, "min": 16, "max": 8192}), "height": ("INT", {"default": 480, "min": 16, "max": 8192}), "frames": ("INT", {"default": 81, "min": 1, "max": 100000}), "batch_size": ("INT", {"default": 1, "min": 1, "max": 4096}), "strength": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 1000.0, "step": 0.01})}, ("CONDITIONING", "CONDITIONING", "LATENT", "INT"), ("positive", "negative", "latent", "trim_latent"), {"control_video": ("IMAGE",), "control_masks": ("MASK",), "mask": ("MASK",), "reference_image": ("IMAGE",)}),
     "MODEL_ROUTER": ({"model_high": ("MODEL",), "model_low": ("MODEL",), "stage": (["high_noise", "low_noise"],)}, ("MODEL", "STRING"), ("model", "report"), {}),
     "CAMERA_PLAN": ({"frames": ("INT", {"default": 81, "min": 1, "max": 100000}), "pan_x": ("FLOAT", {"default": 0.0, "min": -1.0, "max": 1.0}), "pan_y": ("FLOAT", {"default": 0.0, "min": -1.0, "max": 1.0}), "zoom": ("FLOAT", {"default": 1.0, "min": 0.1, "max": 5.0}), "rotation": ("FLOAT", {"default": 0.0, "min": -180.0, "max": 180.0})}, ("STRING",), ("camera_curve_json",), {}),
@@ -1047,33 +1047,120 @@ def execute_model_node(operation: str, family: str, **kw):
     if operation == "wan_control":
         pos, neg = kw["positive"], kw["negative"]
         vae = kw["vae"]
+        model = kw.get("model")
         width, height = _align_resolution(kw["width"], kw["height"], profile)
         frames = int(kw["frames"])
+        batch_size = int(kw["batch_size"])
+        if not 1 <= batch_size <= 4096:
+            raise ValueError("batch_size must be between 1 and 4096.")
         aligned, temporal, _, _ = _frame_grid(frames, 16.0, profile)
-        channels, compression = _latent_channels(vae, profile), _spatial_compression(vae, profile)
-        latent = torch.zeros((int(kw["batch_size"]), channels, temporal, height // compression, width // compression), device=_intermediate_device())
+
+        channels = _latent_channels(vae, profile)
+        compression = _spatial_compression(vae, profile)
+        native = _native_latent_metadata(model)
+        if native is not None and native["dimensions"] == 3:
+            channels = native["channels"]
+            compression = native["spatial_compression"]
+        if channels < 1 or compression < 1:
+            raise ValueError("Wan VAE has invalid native latent geometry.")
+        latent_height, latent_width = height // compression, width // compression
+        latent = torch.zeros(
+            (batch_size, channels, temporal, latent_height, latent_width),
+            device=_intermediate_device(), dtype=torch.float32,
+        )
+
+        is_wan22 = channels == 48 or any(
+            "wan22" in name for name in (_class_names(model) if model is not None else set())
+        )
+        concat_base = torch.zeros_like(latent)
+        try:
+            import comfy.latent_formats
+            latent_format = comfy.latent_formats.Wan22() if is_wan22 else comfy.latent_formats.Wan21()
+            concat_base = latent_format.process_out(concat_base)
+        except (ImportError, AttributeError):
+            # Import-only tests have no ComfyUI package; retain the native tensor
+            # shape while using a neutral zero conditioning payload.
+            pass
+        concat = concat_base.repeat(1, 2, 1, 1, 1)
+
+        def encode_sequence(image, label):
+            pixels = _resize_image(image[:aligned], width, height, "cover")
+            encoded = _encode_image(vae, pixels[..., :3])
+            if encoded.ndim == 4:
+                if encoded.shape[0] == pixels.shape[0] and pixels.shape[0] > 1:
+                    encoded = encoded.permute(1, 0, 2, 3).unsqueeze(0)
+                else:
+                    encoded = encoded.unsqueeze(2)
+            if encoded.ndim != 5:
+                raise ValueError(f"Wan {label} VAE encoding must be a 5D latent tensor.")
+            if encoded.shape[0] != 1 or encoded.shape[1] != channels:
+                raise ValueError(
+                    f"Wan {label} VAE encoding shape {tuple(encoded.shape)} does not match "
+                    f"the native {channels}-channel latent contract."
+                )
+            return encoded[:, :, :temporal].to(device=concat.device, dtype=concat.dtype)
+
         control_video = kw.get("control_video")
         start_image = kw.get("start_image")
-        if control_video is None and start_image is None:
-            raise ValueError("Wan Fun Control needs a start_image or control_video.")
-        pieces = []
-        for video in (start_image, control_video):
-            if video is not None:
-                frames_in = _resize_image(video[:aligned], width, height, "cover")
-                encoded = vae.encode(frames_in[..., :3])
-                if encoded.ndim == 4:
-                    encoded = encoded.unsqueeze(2)
-                if encoded.shape[2] < temporal:
-                    pad = torch.zeros((*encoded.shape[:2], temporal - encoded.shape[2], *encoded.shape[-2:]), device=encoded.device, dtype=encoded.dtype)
-                    encoded = torch.cat((encoded, pad), dim=2)
-                else:
-                    encoded = encoded[:, :, :temporal]
-                pieces.append(encoded)
-        if pieces:
-            concat = torch.cat(pieces, dim=1)
-            values = {"concat_latent_image": concat}
+        if control_video is not None:
+            encoded = encode_sequence(control_video, "control-video")
+            count = min(temporal, encoded.shape[2])
+            concat[:, :channels, :count] = encoded[:, :, :count]
+        if start_image is not None:
+            encoded = encode_sequence(start_image, "start-image")
+            count = min(temporal, encoded.shape[2])
+            concat[:, channels:, :count] = encoded[:, :, :count]
+
+        values = {"concat_latent_image": concat}
+        clip_vision_output = kw.get("clip_vision_output")
+        if clip_vision_output is not None:
+            values["clip_vision_output"] = clip_vision_output
+
+        ref_image = kw.get("ref_image")
+        if is_wan22 and ref_image is not None:
+            ref_latent = _encode_image(
+                vae, _resize_image(ref_image[:1], width, height, "cover")[..., :3]
+            )
+            if ref_latent.ndim == 4:
+                ref_latent = ref_latent.unsqueeze(2)
+            if ref_latent.ndim != 5 or ref_latent.shape[1] != channels:
+                raise ValueError("Wan 2.2 reference-image VAE encoding has an invalid native shape.")
+            existing_refs = []
+            if pos and len(pos[0]) > 1:
+                existing_refs = list(pos[0][1].get("reference_latents", []))
+            positive_refs = existing_refs + [ref_latent]
+            negative_refs = []
+            if neg and len(neg[0]) > 1:
+                negative_refs = list(neg[0][1].get("reference_latents", []))
+            values_positive = dict(values, reference_latents=positive_refs)
+            values_negative = dict(values, reference_latents=negative_refs + [ref_latent])
+            pos = _copy_conditioning(pos, values_positive)
+            neg = _copy_conditioning(neg, values_negative)
+        else:
             pos, neg = _copy_conditioning(pos, values), _copy_conditioning(neg, values)
-        return (pos, neg, {"samples": latent, "type": "video"})
+
+        if is_wan22:
+            # Wan 2.2 uses a 4x-expanded temporal mask and records the channel
+            # boundary so the denoiser can distinguish reference/control halves.
+            mask = torch.ones(
+                (1, 1, temporal * 4, latent_height, latent_width),
+                device=latent.device, dtype=latent.dtype,
+            )
+            if start_image is not None:
+                mask[:, :, :min(mask.shape[2], int(start_image.shape[0]) + 3)] = 0.0
+            mask = mask.view(
+                1, mask.shape[2] // 4, 4, latent_height, latent_width
+            ).transpose(1, 2)
+            pos = _copy_conditioning(pos, {"concat_mask": mask, "concat_mask_index": channels})
+            neg = _copy_conditioning(neg, {"concat_mask": mask, "concat_mask_index": channels})
+
+        latent_result = {
+            "samples": latent,
+            "type": "video",
+            "downscale_ratio_spacial": compression,
+            "downscale_ratio_temporal": 4,
+        }
+        return (pos, neg, latent_result)
     if operation == "wan_vace":
         vae = kw["vae"]
         width, height = _align_resolution(kw["width"], kw["height"], profile)
