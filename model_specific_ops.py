@@ -175,18 +175,23 @@ def _model_objects(model: Any) -> list[Any]:
         objects.append(model)
         getter = getattr(model, "get_model_object", None)
         if callable(getter):
-            try:
-                obj = getter("diffusion_model")
-                if obj is not None:
-                    objects.append(obj)
-            except Exception:
-                pass
+            for object_name in ("diffusion_model", "model_config"):
+                try:
+                    obj = getter(object_name)
+                    if obj is not None:
+                        objects.append(obj)
+                except Exception:
+                    pass
         inner = getattr(model, "model", None)
         if inner is not None:
             objects.append(inner)
-            diffusion = getattr(inner, "diffusion_model", None)
-            if diffusion is not None:
-                objects.append(diffusion)
+            for attribute in ("diffusion_model", "model_config"):
+                obj = getattr(inner, attribute, None)
+                if obj is not None:
+                    objects.append(obj)
+        config = getattr(model, "model_config", None)
+        if config is not None:
+            objects.append(config)
     return objects
 
 
@@ -291,7 +296,7 @@ def _native_latent_metadata(model: Any) -> dict[str, Any] | None:
                 "dimensions": dimensions,
                 "spatial_compression": spatial,
                 "temporal_factor": temporal,
-                "format_name": type(latent_format).__name__,
+                "format_name": getattr(latent_format, "__name__", type(latent_format).__name__),
             }
     return None
 
