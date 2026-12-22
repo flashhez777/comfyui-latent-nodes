@@ -417,7 +417,18 @@ def _build_empty_latent(family: str, width: int, height: int, frames: int, batch
     else:
         shape = _video_latent_shape(family, width, height, frames, batch_size, vae)
     latent = torch.zeros(shape, device=_intermediate_device(), dtype=torch.float32)
-    return {"samples": latent, "type": "image" if len(shape) == 4 else "video"}
+    result = {"samples": latent, "type": "image" if len(shape) == 4 else "video"}
+    if len(shape) == 5:
+        compression = _spatial_compression(vae, profile)
+        names = _class_names(model) if model is not None else set()
+        if family == "ltx":
+            compression = 32
+        elif family == "hunyuan" and any("hunyuanvideo15" in name for name in names):
+            compression = 16
+        elif family == "cosmos":
+            compression = 8
+        result["downscale_ratio_spacial"] = compression
+    return result
 
 
 def _set_reference_conditioning(conditioning: Any, family: str, latent: torch.Tensor) -> list:
@@ -927,15 +938,18 @@ def execute_model_node(operation: str, family: str, **kw):
         model = kw["base_model"] if kw["progress"] < 0.8 else kw["refiner_model"]
         return (model, f"Hunyuan base/refiner routing: {'base' if kw['progress'] < 0.8 else 'refiner'} model selected at progress={kw['progress']:.3f}.")
     if operation == "hunyuan15_i2v":
-        pos, neg = kw["positive"], kw["negative"]
-        vae, image = kw["vae"], kw["image"]
-        width, height = _align_resolution(kw["width"], kw["height"], profile)
-        aligned, temporal, _, _ = _frame_grid(kw["frames"], 24, profile)
-        base = _build_video_latent(family, width, height, aligned, kw["batch_size"], vae)
-        encoded = _encode_image(vae, _resize_image(image[:1], width, height, "cover"))
-        pos = _copy_conditioning(pos, {"reference_latents": [encoded], "video_length": aligned})
-        neg = _copy_conditioning(neg, {"reference_latents": [encoded], "video_length": aligned})
-        return (pos, neg, base)
+        return _image_to_video(
+            family,
+            positive=kw["positive"],
+            negative=kw["negative"],
+            vae=kw["vae"],
+            width=kw["width"],
+            height=kw["height"],
+            frames=kw["frames"],
+            batch_size=kw["batch_size"],
+            start_image=kw["image"],
+            model=kw.get("model"),
+        )
     if operation == "hunyuan_temporal":
         w, h = _align_resolution(kw["width"], kw["height"], profile)
         aligned, temporal, _, _ = _frame_grid(kw["frames"], 24, profile)
