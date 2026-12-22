@@ -129,7 +129,10 @@ def wrap_node_class(node_id: str, node_class: type) -> type:
 
 
 def apply_universal_io(node_mappings: dict[str, type]) -> dict[str, type]:
-    """Wrap every registered node except the purpose-built wildcard connectors."""
+    """Wrap all nodes while preserving aliases that reference the same class."""
+    wrapped_classes: dict[type, type] = {}
     for node_id, node_class in tuple(node_mappings.items()):
-        node_mappings[node_id] = wrap_node_class(node_id, node_class)
+        if node_class not in wrapped_classes:
+            wrapped_classes[node_class] = wrap_node_class(node_id, node_class)
+        node_mappings[node_id] = wrapped_classes[node_class]
     return node_mappings
