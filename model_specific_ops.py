@@ -350,10 +350,7 @@ def _video_latent_shape(family: str, width: int, height: int, frames: int, batch
     elif family == "wan":
         temporal = ((aligned - 1) // 4) + 1
     elif family == "cosmos":
-        if "Mochi" in profile["name"]:
-            channels, temporal = 12, ((aligned - 1) // 6) + 1
-        else:
-            temporal = ((aligned - 1) // 8) + 1
+        temporal = ((aligned - 1) // 8) + 1
     elif family == "hunyuan":
         temporal = ((aligned - 1) // 4) + 1
     if family == "minimax":
@@ -377,6 +374,8 @@ def _build_empty_latent(family: str, width: int, height: int, frames: int, batch
     profile = MODEL_PROFILES[family]
     width, height = _align_resolution(width, height, profile)
     if family == "minimax":
+        if not 1 <= int(batch_size) <= 128:
+            raise ValueError("batch_size must be between 1 and 128.")
         # Match ComfyUI's native MiniMax H3 nested (video + audio) representation.
         from comfy.nested_tensor import NestedTensor
         aligned, video_t, _, _ = _frame_grid(frames, 24.0, profile)
@@ -386,7 +385,7 @@ def _build_empty_latent(family: str, width: int, height: int, frames: int, batch
         return {"samples": NestedTensor((video, audio))}
     if family == "flux":
         # FLUX.2 / FLUX.3 use a different latent grid from FLUX.1.
-        model_names = _class_names(kw_model) if kw_model is not None else set()
+        model_names = _class_names(model) if model is not None else set()
         is_flux2 = any("flux2" in name or "flux3" in name for name in model_names)
         channels = _latent_channels(vae, profile) if vae is not None else (128 if is_flux2 else 16)
         compression = _spatial_compression(vae, profile) if vae is not None else (16 if is_flux2 else 8)
