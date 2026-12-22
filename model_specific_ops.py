@@ -121,6 +121,7 @@ SCHEMAS: dict[str, tuple[dict[str, tuple], tuple[str, ...], tuple[str, ...], dic
     "REFERENCE_ENCODE": ({"conditioning": ("CONDITIONING",), "vae": ("VAE",), "image": ("IMAGE",)}, ("CONDITIONING", "LATENT"), ("conditioning", "reference_latent"), {}),
     "IMAGE_EDIT_ENCODE": ({"clip": ("CLIP",), "vae": ("VAE",), "image": ("IMAGE",), "prompt": ("STRING", {"default": "", "multiline": True})}, ("CONDITIONING", "LATENT"), ("conditioning", "reference_latent"), {}),
     "IMAGE_TO_VIDEO": ({"positive": ("CONDITIONING",), "negative": ("CONDITIONING",), "vae": ("VAE",), "width": ("INT", {"default": 832, "min": 16, "max": 8192}), "height": ("INT", {"default": 480, "min": 16, "max": 8192}), "frames": ("INT", {"default": 81, "min": 1, "max": 100000}), "batch_size": ("INT", {"default": 1, "min": 1, "max": 128})}, ("CONDITIONING", "CONDITIONING", "LATENT"), ("positive", "negative", "latent"), {"start_image": ("IMAGE",), "last_image": ("IMAGE",)}),
+    "H3_IMAGE_TO_VIDEO": ({"clip": ("CLIP",), "vae": ("VAE",), "prompt": ("STRING", {"default": "", "multiline": True}), "width": ("INT", {"default": 1344, "min": 32, "max": 8192}), "height": ("INT", {"default": 768, "min": 32, "max": 8192}), "frames": ("INT", {"default": 124, "min": 5, "max": 3600, "step": 17})}, ("CONDITIONING", "LATENT"), ("positive", "latent"), {"first_frame": ("IMAGE",), "last_frame": ("IMAGE",)}),
     "EMPTY_LATENT": ({"width": ("INT", {"default": 1024, "min": 16, "max": 8192}), "height": ("INT", {"default": 1024, "min": 16, "max": 8192}), "frames": ("INT", {"default": 1, "min": 1, "max": 100000}), "batch_size": ("INT", {"default": 1, "min": 1, "max": 128})}, ("LATENT",), ("latent",), {"vae": ("VAE",), "model": ("MODEL",)}),
     "LATENT_INFO": ({"samples": ("LATENT",)}, ("INT", "INT", "INT", "INT", "STRING"), ("channels", "latent_frames", "height", "width", "report"), {}),
     "LATENT_WINDOW": ({"samples": ("LATENT",), "start_frame": ("INT", {"default": 0, "min": 0, "max": 100000}), "end_frame": ("INT", {"default": 16, "min": 1, "max": 100000})}, ("LATENT",), ("latent",), {}),
@@ -347,16 +348,22 @@ def _video_latent_shape(family: str, width: int, height: int, frames: int, batch
     if family == "ltx":
         # Native LTX-V latent layout: 128 channels, /32 spatial, /8 temporal.
         channels, compression, temporal = 128, 32, ((aligned - 1) // 8) + 1
+    elif family == "hunyuan":
+        names = _class_names(model) if model is not None else set()
+        if any("hunyuanvideo15" in name for name in names):
+            channels, compression = 32, 16
+        else:
+            channels, compression = 16, 8
     elif family == "wan":
         temporal = ((aligned - 1) // 4) + 1
     elif family == "cosmos":
         names = _class_names(model) if model is not None else set()
         if any("mochi" in name for name in names):
-            channels, temporal = 12, ((aligned - 1) // 6) + 1
+            channels, compression, temporal = 12, 8, ((aligned - 1) // 6) + 1
         elif any("cogvideox" in name or "cosmospredict2" in name for name in names):
-            temporal = ((aligned - 1) // 4) + 1
+            channels, compression, temporal = 16, 8, ((aligned - 1) // 4) + 1
         else:
-            temporal = ((aligned - 1) // 8) + 1
+            channels, compression, temporal = 16, 8, ((aligned - 1) // 8) + 1
     elif family == "hunyuan":
         temporal = ((aligned - 1) // 4) + 1
     if family == "minimax":
@@ -467,7 +474,7 @@ def _image_to_video(family: str, **kw):
             positive = _copy_conditioning(positive, values)
             negative = _copy_conditioning(negative, values)
     elif family == "ltx" and start_image is not None:
-        pixels = _resize_image(start_image[:1], width, height, "cover")
+        pixels = _resize_image(start_image[:aligned], width, height, "cover")
         encoded = _encode_image(vae, pixels)
         samples = latent["samples"]
         if encoded.ndim == 4:
@@ -477,6 +484,20 @@ def _image_to_video(family: str, **kw):
         mask = torch.ones((batch, 1, samples.shape[2], 1, 1), device=samples.device, dtype=torch.float32)
         mask[:, :, :count] = 0.0
         latent["noise_mask"] = mask
+    elif family == "hunyuan" and start_image is not None:
+        frames_in = _resize_image(start_image[:aligned], width, height, "cover")
+        encoded = _encode_image(vae, frames_in)
+        if encoded.ndim == 4:
+            encoded = encoded.unsqueeze(2)
+        samples = latent["samples"]
+        concat = torch.zeros_like(samples)
+        count = min(samples.shape[2], encoded.shape[2])
+        concat[:, :, :count] = encoded[:, :, :count].to(concat)
+        mask = torch.ones((1, 1, samples.shape[2], samples.shape[-2], samples.shape[-1]), device=samples.device, dtype=torch.float32)
+        mask[:, :, :min(samples.shape[2], ((frames_in.shape[0] - 1) // 4) + 1)] = 0.0
+        values = {"concat_latent_image": concat, "concat_mask": mask}
+        positive = _copy_conditioning(positive, values)
+        negative = _copy_conditioning(negative, values)
     elif family == "cosmos" and (start_image is not None or last_image is not None):
         samples = latent["samples"]
         mask = torch.ones((batch, 1, samples.shape[2], samples.shape[-2], samples.shape[-1]), device=samples.device)
@@ -625,6 +646,29 @@ def execute_model_node(operation: str, family: str, **kw):
         return (conditioning, {"samples": encoded})
     if operation == "image_to_video":
         return _image_to_video(family, **kw)
+    if operation == "h3_image_to_video":
+        clip, vae, prompt = kw["clip"], kw["vae"], str(kw["prompt"])
+        width, height = _align_resolution(kw["width"], kw["height"], profile)
+        aligned, video_t, _, _ = _frame_grid(kw["frames"], 24.0, profile)
+        audio_t = round(aligned / 24.0 * 40.0)
+        try:
+            from comfy.nested_tensor import NestedTensor
+        except ImportError as exc:
+            raise RuntimeError("MiniMax H3 nested latent support requires a ComfyUI build with comfy.nested_tensor.") from exc
+        video = torch.zeros((1, 24, video_t, height // 16, width // 16), device=_intermediate_device())
+        audio = torch.zeros((1, 32, 2, audio_t), device=_intermediate_device())
+        images, keyframes = [], []
+        for index, image, fit in ((0, kw.get("first_frame"), "stretch"), (aligned - 1, kw.get("last_frame"), "cover")):
+            if image is not None:
+                resized = _resize_image(image[:1], width, height, fit)
+                images.append(resized)
+                keyframes.append({"resolved_frame_index": index, "image": resized})
+        conditioning = clip.encode_from_tokens_scheduled(clip.tokenize(prompt, images=images))
+        if keyframes:
+            for keyframe in keyframes:
+                keyframe["latent"] = _encode_image(vae, keyframe.pop("image"))
+            conditioning = _copy_conditioning(conditioning, {"minimax_keyframes": keyframes})
+        return (conditioning, {"samples": NestedTensor((video, audio))})
     if operation == "empty_latent":
         return (_build_empty_latent(family, kw["width"], kw["height"], kw["frames"], kw["batch_size"], kw.get("vae"), kw.get("model")),)
     if operation == "latent_info":
@@ -750,8 +794,9 @@ def execute_model_node(operation: str, family: str, **kw):
         width, height = _align_resolution(kw["width"], kw["height"], profile)
         frames = int(kw["frames"])
         aligned, temporal, _, _ = _frame_grid(frames, 16.0, profile)
-        channels = _latent_channels(vae, profile)
-        latent = torch.zeros((int(kw["batch_size"]), channels, temporal, height // 8, width // 8), device=_intermediate_device())
+        model_names = _class_names(model) if model is not None else set()
+        channels, compression = (12, 8) if any("mochi" in name for name in model_names) else (_latent_channels(vae, profile), _spatial_compression(vae, profile))
+        latent = torch.zeros((int(kw["batch_size"]), channels, temporal, height // compression, width // compression), device=_intermediate_device())
         control_video = kw.get("control_video")
         start_image = kw.get("start_image")
         if control_video is None and start_image is None:
@@ -921,9 +966,9 @@ def execute_model_node(operation: str, family: str, **kw):
         return (_copy_conditioning(kw["conditioning"], {"width": int(kw["width"]), "height": int(kw["height"]), "crop_w": int(kw["crop_x"]), "crop_h": int(kw["crop_y"]), "target_width": int(kw["width"]), "target_height": int(kw["height"])}),)
     if operation == "sd3_triple_encode":
         clip = kw["clip"]
-        tokens = clip.tokenize(str(kw["clip_l"]))
-        tokens.update(clip.tokenize(str(kw["clip_g"])))
-        tokens.update(clip.tokenize(str(kw["t5xxl"])))
+        tokens = clip.tokenize(str(kw["clip_g"]))
+        tokens["l"] = clip.tokenize(str(kw["clip_l"]))["l"]
+        tokens["t5xxl"] = clip.tokenize(str(kw["t5xxl"]))["t5xxl"]
         return (clip.encode_from_tokens_scheduled(tokens),)
     if operation == "sd_area":
         w, h = int(kw["width"]), int(kw["height"])
