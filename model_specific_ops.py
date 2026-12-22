@@ -435,13 +435,16 @@ def _build_video_latent(family: str, width: int, height: int, frames: int, batch
         raise ValueError("MiniMax H3 uses nested AV latents; use Flash MiniMax H3 AV Planner / Image to Video.")
     if family == "flux" or family == "qwen" or family == "sd":
         raise ValueError(f"{_family_name(family)} is an image model family; use frames=1 and its image latent node.")
+    profile = _profile_for_model(family, model)
     shape = _video_latent_shape(family, width, height, frames, batch_size, vae, model)
     latent = torch.zeros(shape, device=_intermediate_device(), dtype=torch.float32)
-    compression = _spatial_compression(vae, MODEL_PROFILES[family])
+    compression = _spatial_compression(vae, profile)
     names = _class_names(model) if model is not None else set()
     if family == "ltx":
         compression = 32
     elif family == "hunyuan" and any("hunyuanvideo15" in name for name in names):
+        compression = 16
+    elif family == "wan" and any("wan22" in name for name in names) and vae is None:
         compression = 16
     elif family == "cosmos":
         compression = 8
@@ -657,10 +660,10 @@ def execute_model_node(operation: str, family: str, **kw):
     if operation == "model_profile":
         model = kw["model"]
         classes = ", ".join(sorted(n.rsplit(".", 1)[-1] for n in _class_names(model))) or type(model).__name__
-        return (f"Architecture: {_family_name(family)}\nDetected model classes: {classes}\nCanvas alignment: {profile['width_multiple']}x{profile['height_multiple']}\nTemporal grid: {profile['frame_multiple']}k+{profile['frame_offset']}\nDefault: {profile['width']}x{profile['height']} @ {profile['fps']} fps\nSuggested sampler: {profile['sampler']} / {profile['scheduler']}\nSuggested steps={profile['steps']}, CFG={profile['cfg']}, guidance={profile['guidance']}\nProfile values are starting points, not universal quality guarantees.",)
+        return (f"Architecture: {profile['name']}\nDetected model classes: {classes}\nCanvas alignment: {profile['width_multiple']}x{profile['height_multiple']}\nTemporal grid: {profile['frame_multiple']}k+{profile['frame_offset']}\nDefault: {profile['width']}x{profile['height']} @ {profile['fps']} fps\nSuggested sampler: {profile['sampler']} / {profile['scheduler']}\nSuggested steps={profile['steps']}, CFG={profile['cfg']}, guidance={profile['guidance']}\nProfile values are starting points, not universal quality guarantees.",)
     if operation == "resolution_plan":
         w, h = _align_resolution(kw["width"], kw["height"], profile)
-        return (w, h, f"{_family_name(family)} canvas aligned to {profile['width_multiple']}x{profile['height_multiple']}: {w}x{h}.")
+        return (w, h, f"{profile['name']} canvas aligned to {profile['width_multiple']}x{profile['height_multiple']}: {w}x{h}.")
     if operation == "frame_grid":
         frame_profile = profile
         if family == "cosmos" and kw.get("model") is not None:
